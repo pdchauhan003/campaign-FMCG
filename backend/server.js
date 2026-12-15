@@ -1,0 +1,44 @@
+import "dotenv/config";
+import dns from "node:dns";
+import mongoose from "mongoose";
+import app from "./app.js";
+import mongoConnection from "./config/mongoConnection.js";
+import redisConnection, { redisClient } from "./config/redisConnection.js";
+
+dns.setServers(["8.8.8.8", "8.8.4.4"]);
+
+const PORT = process.env.PORT || 5002;
+let server;
+
+const startServer = async () => {
+    try {
+        await mongoConnection();
+        await redisConnection();
+
+        server = app.listen(PORT, () => {
+            console.log(`Server started on port: ${PORT}`);
+        });
+    } catch (error) {
+        console.error("Failed to start server:", error.message);
+        process.exit(1);
+    }
+};
+
+const shutdown = async (signal) => {
+    console.log(`${signal} received. Shutting down gracefully...`);
+    if (server) {
+        server.close();
+    }
+    if (redisClient?.isOpen) {
+        await redisClient.quit();
+    }
+    if (mongoose.connection.readyState === 1) {
+        await mongoose.connection.close();
+    }
+    process.exit(0);
+};
+
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+
+startServer();
