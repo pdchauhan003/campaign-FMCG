@@ -8,6 +8,7 @@ import redisConnection, { redisClient } from "./config/redisConnection.js";
 import { initSocket } from "./config/socketConnection.js";
 import { scheduleWarmupTick } from "./queues/warmupQueue.js";
 import { startWarmupWorker, stopWarmupWorker } from "./workers/warmupWorker.js";
+import { startCampaignWorker, stopCampaignWorker } from "./workers/campaignWorker.js";
 
 dns.setServers(["8.8.8.8", "8.8.4.4"]);
 
@@ -23,6 +24,7 @@ const startServer = async () => {
         initSocket(httpServer);
 
         startWarmupWorker();
+        startCampaignWorker();
         await scheduleWarmupTick();
 
         httpServer.listen(PORT, () => {
@@ -37,6 +39,7 @@ const startServer = async () => {
 const shutdown = async (signal) => {
     console.log(`${signal} received. Shutting down gracefully...`);
     await stopWarmupWorker();
+    await stopCampaignWorker();
     if (httpServer) {
         httpServer.close();
     }

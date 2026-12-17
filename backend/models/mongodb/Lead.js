@@ -19,6 +19,27 @@ const leadSchema = new mongoose.Schema(
             lowercase: true,
             trim: true
         },
+        phone: {
+            type: String,
+            trim: true,
+            default: ""
+        },
+        company: {
+            type: String,
+            trim: true,
+            default: ""
+        },
+        country: {
+            type: String,
+            trim: true,
+            default: ""
+        },
+        industry: {
+            type: String,
+            trim: true,
+            default: "",
+            index: true
+        },
         category: {
             type: String,
             trim: true,
@@ -32,8 +53,48 @@ const leadSchema = new mongoose.Schema(
         },
         status: {
             type: String,
-            enum: ["active", "unsubscribed", "bounced"],
-            default: "active",
+            enum: [
+                "new",
+                "contacted",
+                "qualified",
+                "proposal",
+                "negotiation",
+                "won",
+                "lost",
+                "unsubscribed",
+                "bounced"
+            ],
+            default: "new",
+            index: true
+        },
+        source: {
+            type: String,
+            enum: [
+                "website",
+                "referral",
+                "social_media",
+                "email_campaign",
+                "cold_call",
+                "advertisement",
+                "event",
+                "other"
+            ],
+            default: "website",
+            index: true
+        },
+        description: {
+            type: String,
+            trim: true,
+            maxlength: 500,
+            default: ""
+        },
+        isValid: {
+            type: Boolean,
+            default: true
+        },
+        isTrashed: {
+            type: Boolean,
+            default: false,
             index: true
         },
         metadata: {
@@ -47,6 +108,8 @@ const leadSchema = new mongoose.Schema(
 );
 
 leadSchema.index({ userId: 1, email: 1 }, { unique: true });
+leadSchema.index({ userId: 1, isTrashed: 1, status: 1, createdAt: -1 });
+leadSchema.index({ userId: 1, isTrashed: 1, source: 1, industry: 1 });
 
 const Lead = mongoose.model("Lead", leadSchema);
 export default Lead;
