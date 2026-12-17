@@ -1,8 +1,7 @@
 import { ApiError } from "../utils/apiResponse.js";
 
 /**
- * Role-based access control (RBAC) middleware.
- * Allowed roles: 'user', 'admin'
+ * Allow access only to specific user roles (such as 'user' or 'admin').
  */
 export const authorizeRoles = (...allowedRoles) => {
     return (req, res, next) => {

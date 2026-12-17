@@ -9,14 +9,14 @@ export const errorHandler = (err, req, res, next) => {
     let message = err.message || "Internal server error";
     let errors = err.errors || [];
 
-    // Mongoose duplicate key error
+    // Handle duplicate email or duplicate record errors
     if (err.code === 11000) {
         statusCode = 409;
         const field = Object.keys(err.keyPattern || {})[0] || "field";
         message = `Duplicate value for ${field}`;
     }
 
-    // Mongoose invalid ObjectId
+    // Handle invalid ID format errors
     if (err.name === "CastError") {
         statusCode = 400;
         message = `Invalid ${err.path}: ${err.value}`;

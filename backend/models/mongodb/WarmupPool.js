@@ -7,6 +7,12 @@ const warmupPoolSchema = new mongoose.Schema(
             ref: "User",
             required: true
         },
+        name: {
+            type: String,
+            required: true,
+            unique: true,
+            trim: true
+        },
         email: {
             type: String,
             required: true,
@@ -14,12 +20,13 @@ const warmupPoolSchema = new mongoose.Schema(
             lowercase: true,
             trim: true
         },
-        provider: {
+        category: {
             type: String,
             enum: ["gmail", "microsoft", "yahoo", "custom"],
-            required: true
+            default: "gmail",
+            index: true
         },
-        // Stored encrypted via AES-256-GCM
+        // Saved in locked (encrypted) form, never as plain text
         appPasswordEncrypted: {
             type: String,
             required: true,
@@ -35,9 +42,26 @@ const warmupPoolSchema = new mongoose.Schema(
             port: { type: Number, default: 993 },
             secure: { type: Boolean, default: true }
         },
+        isVerified: {
+            type: Boolean,
+            default: false
+        },
+        healthScore: {
+            type: Number,
+            min: 0,
+            max: 100,
+            default: 0,
+            index: true
+        },
         isActive: {
             type: Boolean,
             default: true,
+            index: true
+        },
+        activity: {
+            type: String,
+            enum: ["active", "pause", "completed"],
+            default: "active",
             index: true
         },
         dailyLimit: {
@@ -57,6 +81,15 @@ const warmupPoolSchema = new mongoose.Schema(
         timestamps: true
     }
 );
+
+warmupPoolSchema.index({ category: 1, isActive: 1, createdAt: -1 });
+warmupPoolSchema.index({ addedBy: 1, createdAt: -1 });
+
+warmupPoolSchema.pre("save", function () {
+    if (this.healthScore >= 100) {
+        this.activity = "completed";
+    }
+});
 
 const WarmupPool = mongoose.model("WarmupPool", warmupPoolSchema);
 export default WarmupPool;

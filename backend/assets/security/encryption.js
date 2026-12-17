@@ -4,7 +4,7 @@ const ALGORITHM = "aes-256-gcm";
 const IV_LENGTH = 12;
 
 /**
- * Derive a 32-byte encryption key from ENCRYPTION_KEY (or JWT_ACCESS_SECRET fallback in dev).
+ * Create a 32-byte secret key from the environment settings.
  */
 const getEncryptionKey = () => {
     const rawKey = process.env.ENCRYPTION_KEY || process.env.JWT_ACCESS_SECRET;
@@ -15,7 +15,7 @@ const getEncryptionKey = () => {
 };
 
 /**
- * Encrypt sensitive credentials (e.g., SMTP/IMAP App Passwords, OAuth tokens) using AES-256-GCM.
+ * Lock (encrypt) sensitive passwords or tokens before saving them to the database.
  */
 export const encryptSecret = (plainText) => {
     if (!plainText) return null;
@@ -30,7 +30,7 @@ export const encryptSecret = (plainText) => {
 };
 
 /**
- * Decrypt AES-256-GCM encrypted credentials.
+ * Unlock (decrypt) saved passwords or tokens when the app needs to send mail.
  */
 export const decryptSecret = (cipherText) => {
     if (!cipherText) return null;
@@ -53,7 +53,7 @@ export const decryptSecret = (cipherText) => {
 };
 
 /**
- * Hash opaque tokens (like refresh tokens) with SHA-256 before storing in DB.
+ * Turn a refresh token into a secure one-way code before saving it in the database.
  */
 export const hashToken = (token) => {
     return crypto.createHash("sha256").update(token).digest("hex");

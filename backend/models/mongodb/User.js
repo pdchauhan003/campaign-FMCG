@@ -30,7 +30,7 @@ const userSchema = new mongoose.Schema(
             default: "user",
             index: true
         },
-        // Enforces single active device: logging in elsewhere rotates this sessionId
+        // Only allow one active device at a time; logging in elsewhere replaces this ID
         activeSessionId: {
             type: String,
             default: null
@@ -50,6 +50,14 @@ const userSchema = new mongoose.Schema(
         },
         lastLoginDevice: {
             type: String,
+            default: null
+        },
+        failedLoginAttempts: {
+            type: Number,
+            default: 0
+        },
+        lockUntil: {
+            type: Date,
             default: null
         }
     },

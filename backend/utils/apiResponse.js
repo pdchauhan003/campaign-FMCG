@@ -1,6 +1,6 @@
-/**
- * Standardized API response helper.
- */
+
+ // Helper to return clean, consistent success and error responses.
+ 
 export class ApiError extends Error {
     constructor(statusCode, message, errors = []) {
         super(message);

@@ -12,7 +12,7 @@ const getSecrets = () => {
 };
 
 /**
- * Generate short-lived access token bound to userId, role, and sessionId.
+ * Create a short-lived login pass (access token) for the user's current device.
  */
 export const signAccessToken = ({ userId, role, sessionId }) => {
     const { accessSecret } = getSecrets();
@@ -24,7 +24,7 @@ export const signAccessToken = ({ userId, role, sessionId }) => {
 };
 
 /**
- * Generate long-lived refresh token bound to userId, role, and sessionId.
+ * Create a longer-lasting pass (refresh token) used to stay logged in.
  */
 export const signRefreshToken = ({ userId, role, sessionId }) => {
     const { refreshSecret } = getSecrets();
@@ -36,7 +36,7 @@ export const signRefreshToken = ({ userId, role, sessionId }) => {
 };
 
 /**
- * Verify access token and return decoded payload.
+ * Check if an access token is valid and read the user info inside it.
  */
 export const verifyAccessToken = (token) => {
     const { accessSecret } = getSecrets();
@@ -48,7 +48,7 @@ export const verifyAccessToken = (token) => {
 };
 
 /**
- * Verify refresh token and return decoded payload.
+ * Check if a refresh token is valid and read the user info inside it.
  */
 export const verifyRefreshToken = (token) => {
     const { refreshSecret } = getSecrets();

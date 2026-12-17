@@ -34,7 +34,7 @@ const sessionSchema = new mongoose.Schema(
         expiresAt: {
             type: Date,
             required: true,
-            index: { expires: 0 } // MongoDB TTL auto-cleanup when expired
+            index: { expires: 0 } // Automatically remove expired sessions from the database
         }
     },
     {

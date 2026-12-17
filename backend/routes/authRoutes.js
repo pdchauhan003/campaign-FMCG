@@ -3,6 +3,11 @@ import { z } from "zod";
 import {
     register,
     login,
+    verifyOtp,
+    resendOtp,
+    forgotPassword,
+    resetPassword,
+    getCsrfToken,
     refreshToken,
     authMe,
     logout
@@ -29,10 +34,31 @@ const loginSchema = z.object({
     deviceInfo: z.string().trim().max(200).optional()
 });
 
+const verifyOtpSchema = z.object({
+    email: z.string().trim().email("Valid email is required").toLowerCase(),
+    otp: z.string().trim().length(6, "OTP must be 6 digits"),
+    deviceInfo: z.string().trim().max(200).optional()
+});
+
+const emailOnlySchema = z.object({
+    email: z.string().trim().email("Valid email is required").toLowerCase()
+});
+
+const resetPasswordSchema = z.object({
+    email: z.string().trim().email("Valid email is required").toLowerCase(),
+    otp: z.string().trim().length(6, "Reset code must be 6 digits"),
+    newPassword: z.string().min(8, "Password must be at least 8 characters").max(128)
+});
+
+router.get("/csrf", getCsrfToken);
 router.post("/register", authLimiter, validate(registerSchema), register);
 router.post("/login", authLimiter, validate(loginSchema), login);
+router.post("/verify-otp", authLimiter, validate(verifyOtpSchema), verifyOtp);
+router.post("/resend-otp", authLimiter, validate(emailOnlySchema), resendOtp);
+router.post("/forgot-password", authLimiter, validate(emailOnlySchema), forgotPassword);
+router.post("/reset-password", authLimiter, validate(resetPasswordSchema), resetPassword);
 router.post("/refresh", authLimiter, refreshToken);
 router.get("/me", authenticate, authMe);
-router.post("/logout", authenticate, logout);
+router.post("/logout", logout);
 
 export default router;

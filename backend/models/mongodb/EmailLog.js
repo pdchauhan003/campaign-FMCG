@@ -5,7 +5,7 @@ const emailLogSchema = new mongoose.Schema(
         userId: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "User",
-            required: true,
+            default: null,
             index: true
         },
         campaignId: {
@@ -17,8 +17,28 @@ const emailLogSchema = new mongoose.Schema(
         accountId: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "EmailAccount",
-            required: true,
+            default: null,
             index: true
+        },
+        poolId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "WarmupPool",
+            default: null,
+            index: true
+        },
+        targetAccountId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "EmailAccount",
+            default: null
+        },
+        senderType: {
+            type: String,
+            enum: ["sender", "pool"],
+            default: "sender"
+        },
+        threadDepth: {
+            type: Number,
+            default: 0
         },
         leadId: {
             type: mongoose.Schema.Types.ObjectId,
@@ -30,6 +50,12 @@ const emailLogSchema = new mongoose.Schema(
             enum: ["campaign", "followup", "warmup"],
             required: true,
             index: true
+        },
+        senderEmail: {
+            type: String,
+            lowercase: true,
+            trim: true,
+            default: ""
         },
         recipientEmail: {
             type: String,
@@ -63,6 +89,10 @@ const emailLogSchema = new mongoose.Schema(
         sentAt: {
             type: Date,
             default: null
+        },
+        deliveredAt: {
+            type: Date,
+            default: null
         }
     },
     {
@@ -72,6 +102,7 @@ const emailLogSchema = new mongoose.Schema(
 
 emailLogSchema.index({ campaignId: 1, status: 1, createdAt: -1 });
 emailLogSchema.index({ accountId: 1, type: 1, createdAt: -1 });
+emailLogSchema.index({ recipientEmail: 1, type: 1, createdAt: -1 });
 
 const EmailLog = mongoose.model("EmailLog", emailLogSchema);
 export default EmailLog;

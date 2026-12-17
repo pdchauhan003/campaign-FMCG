@@ -1,22 +1,32 @@
 import "dotenv/config";
+import http from "node:http";
 import dns from "node:dns";
 import mongoose from "mongoose";
 import app from "./app.js";
 import mongoConnection from "./config/mongoConnection.js";
 import redisConnection, { redisClient } from "./config/redisConnection.js";
+import { initSocket } from "./config/socketConnection.js";
+import { scheduleWarmupTick } from "./queues/warmupQueue.js";
+import { startWarmupWorker, stopWarmupWorker } from "./workers/warmupWorker.js";
 
 dns.setServers(["8.8.8.8", "8.8.4.4"]);
 
 const PORT = process.env.PORT || 5002;
-let server;
+let httpServer;
 
 const startServer = async () => {
     try {
         await mongoConnection();
         await redisConnection();
 
-        server = app.listen(PORT, () => {
-            console.log(`Server started on port: ${PORT}`);
+        httpServer = http.createServer(app);
+        initSocket(httpServer);
+
+        startWarmupWorker();
+        await scheduleWarmupTick();
+
+        httpServer.listen(PORT, () => {
+            console.log(`Server & Socket.IO started on port: ${PORT}`);
         });
     } catch (error) {
         console.error("Failed to start server:", error.message);
@@ -26,8 +36,9 @@ const startServer = async () => {
 
 const shutdown = async (signal) => {
     console.log(`${signal} received. Shutting down gracefully...`);
-    if (server) {
-        server.close();
+    await stopWarmupWorker();
+    if (httpServer) {
+        httpServer.close();
     }
     if (redisClient?.isOpen) {
         await redisClient.quit();

@@ -6,8 +6,8 @@ import { ApiError } from "../utils/apiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 
 /**
- * Authenticate request via HttpOnly accessToken cookie (Web) or Bearer header (Mobile),
- * and enforce single active device using sessionId.
+ * Check if the user is logged in (via browser cookie or mobile token)
+ * and make sure this is still their active device.
  */
 export const authenticate = asyncHandler(async (req, res, next) => {
     const bearerHeader = req.headers.authorization;
@@ -32,7 +32,7 @@ export const authenticate = asyncHandler(async (req, res, next) => {
     const userId = decoded.sub;
     const sessionId = decoded.sessionId;
 
-    // Fast O(1) check in Redis for active sessionId
+    // Quickly check Redis to see which device is currently active
     let activeSessionId = null;
     if (redisClient?.isReady) {
         activeSessionId = await redisClient.get(`session:active:${userId}`);
@@ -56,7 +56,7 @@ export const authenticate = asyncHandler(async (req, res, next) => {
         throw new ApiError(401, "Session expired or logged in from another device");
     }
 
-    // Warm Redis cache if it wasn't populated yet
+    // Save the active device ID in Redis for faster checks next time
     if (!activeSessionId && redisClient?.isReady) {
         await redisClient.set(`session:active:${userId}`, expectedSessionId, { EX: 7 * 24 * 60 * 60 });
     }

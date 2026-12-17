@@ -8,28 +8,31 @@ const emailAccountSchema = new mongoose.Schema(
             required: true,
             index: true
         },
+        name: {
+            type: String,
+            required: true,
+            unique: true,
+            trim: true
+        },
         email: {
             type: String,
             required: true,
+            unique: true,
             lowercase: true,
             trim: true
         },
-        displayName: {
-            type: String,
-            trim: true,
-            default: ""
-        },
-        provider: {
+        category: {
             type: String,
             enum: ["gmail", "microsoft", "yahoo", "custom"],
-            required: true
+            default: "gmail",
+            index: true
         },
         authMethod: {
             type: String,
             enum: ["app_password", "oauth2"],
             default: "app_password"
         },
-        // Stored encrypted via AES-256-GCM (never plain text)
+        // Saved in locked (encrypted) form, never as plain text
         appPasswordEncrypted: {
             type: String,
             select: false,
@@ -84,9 +87,25 @@ const emailAccountSchema = new mongoose.Schema(
             spamRescuedCount: { type: Number, default: 0 },
             bouncedCount: { type: Number, default: 0 }
         },
+        dnsHealth: {
+            mx: { type: Boolean, default: false },
+            spf: { type: Boolean, default: false },
+            dmarc: { type: Boolean, default: false },
+            checkedAt: { type: Date, default: null }
+        },
+        isVerified: {
+            type: Boolean,
+            default: false
+        },
         status: {
             type: String,
             enum: ["active", "paused", "disconnected"],
+            default: "active",
+            index: true
+        },
+        activity: {
+            type: String,
+            enum: ["active", "pause", "completed"],
             default: "active",
             index: true
         },
@@ -100,7 +119,15 @@ const emailAccountSchema = new mongoose.Schema(
     }
 );
 
-emailAccountSchema.index({ userId: 1, email: 1 }, { unique: true });
+emailAccountSchema.index({ userId: 1, category: 1, createdAt: -1 });
+emailAccountSchema.index({ userId: 1, healthScore: -1, status: 1 });
+
+emailAccountSchema.pre("save", function () {
+    this.isCampaignReady = this.healthScore >= 70;
+    if (this.healthScore >= 100) {
+        this.activity = "completed";
+    }
+});
 
 const EmailAccount = mongoose.model("EmailAccount", emailAccountSchema);
 export default EmailAccount;
