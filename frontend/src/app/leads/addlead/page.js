@@ -1,5 +1,5 @@
-import AppShell from "@/components/appshell";
-import AddLeadForm from "@/components/addleadform";
+import AppShell from "@/components/common/appshell";
+import AddLeadForm from "@/components/leadscomponents/addleadform";
 
 export const metadata = {
     title: "Add New Lead | Campaign Salesforce",

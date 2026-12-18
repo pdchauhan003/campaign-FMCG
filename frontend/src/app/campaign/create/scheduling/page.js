@@ -1,6 +1,11 @@
 import { Suspense } from "react";
-import AppShell from "@/components/appshell";
-import CampaignSchedulingStep from "@/components/campaignschedulingstep";
+import dynamic from "next/dynamic";
+import AppShell from "@/components/common/appshell";
+import PageLoader from "@/components/common/pageloader";
+
+const CampaignSchedulingStep = dynamic(() => import("@/components/campaigncomponents/campaignschedulingstep"), {
+    loading: () => <PageLoader variant="wizard" />
+});
 
 export const metadata = {
     title: "Campaign Schedule | Campaign Salesforce",
@@ -10,7 +15,7 @@ export const metadata = {
 export default function CampaignSchedulingPage() {
     return (
         <AppShell>
-            <Suspense fallback={<div className="p-6 text-sm text-slate-500">Loading...</div>}>
+            <Suspense fallback={<PageLoader variant="wizard" />}>
                 <CampaignSchedulingStep />
             </Suspense>
         </AppShell>

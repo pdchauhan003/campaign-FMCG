@@ -1,10 +1,12 @@
 import axios from "axios";
+import { captureAppError } from "@/lib/sentry";
 
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5010/api";
 
 const api = axios.create({
     baseURL: BASE_URL,
     withCredentials: true,
+    timeout: 8000,
     headers: {
         "Content-Type": "application/json"
     }
@@ -81,6 +83,12 @@ api.interceptors.response.use(
                 return Promise.reject(refreshError);
             } finally {
                 isRefreshing = false;
+            }
+        }
+
+        if (!status || status >= 500) {
+            if (error.name !== "CanceledError" && error.code !== "ERR_CANCELED") {
+                captureAppError(error, { url, status });
             }
         }
 

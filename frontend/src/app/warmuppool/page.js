@@ -1,5 +1,10 @@
-import AppShell from "@/components/appshell";
-import AccountManager from "@/components/accountmanager";
+import dynamic from "next/dynamic";
+import AppShell from "@/components/common/appshell";
+import PageLoader from "@/components/common/pageloader";
+
+const AccountManager = dynamic(() => import("@/components/accountscomponents/accountmanager"), {
+    loading: () => <PageLoader variant="table" />
+});
 
 export const metadata = {
     title: "Warm-up Pool | Campaign Salesforce",

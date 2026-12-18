@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f8fafc;
-  --foreground: #1e293b;
+  --background: #f6f5fa;
+  --foreground: #1b162c;
 }
 
 @theme inline {
@@ -16,10 +16,70 @@ html {
 }
 
 body {
-  background: var(--background);
+  background: radial-gradient(circle at top right, rgba(38, 30, 63, 0.06), transparent 45%), var(--background);
   color: var(--foreground);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   overflow-x: hidden;
+}
+
+/* Soft Pearl Mist (#F6F5FA) + Crisp White Cards (#FFFFFF) paired with Midnight Plum (#261E3F) */
+html:not(.dark) .bg-app-canvas {
+  background-color: #f6f5fa;
+}
+
+html:not(.dark) .bg-white.rounded-xl {
+  background-color: #ffffff;
+  border-color: #e4e1ee;
+}
+
+html:not(.dark) .bg-white.rounded-xl .bg-slate-50 {
+  background-color: #f9f8fc;
+}
+
+/* Professional SaaS card elevation & hover transitions */
+.rounded-xl {
+  border-radius: 1rem;
+  box-shadow: 0 4px 20px -2px rgba(27, 22, 44, 0.06), 0 1px 3px rgba(27, 22, 44, 0.04);
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.25s ease, background-color 0.25s ease;
+}
+
+.pro-card {
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.25s ease;
+}
+
+.pro-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 28px -6px rgba(38, 30, 63, 0.16), 0 4px 10px -2px rgba(27, 22, 44, 0.06);
+  border-color: rgba(38, 30, 63, 0.4);
+}
+
+button,
+a,
+input,
+select,
+textarea {
+  transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Smooth skeleton shimmer for light & dark mode */
+@keyframes skeleton-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.skeleton {
+  background: linear-gradient(90deg, #e7e5f2 25%, #f4f3fa 50%, #e7e5f2 75%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+
+html.dark .skeleton {
+  background: linear-gradient(90deg, #241f38 25%, #312a4b 50%, #241f38 75%);
+  background-size: 200% 100%;
 }
 
 /* Hide visual scrollbars while keeping wheel/touch scrolling working */
@@ -44,6 +104,104 @@ textarea::placeholder {
   color: #94a3b8;
 }
 
+/* Deep Velvet Night Dark Mode across all pages */
+html.dark {
+  --background: #0f0d18;
+  --foreground: #f1eff9;
+}
+
+html.dark body {
+  background: radial-gradient(circle at top right, rgba(38, 30, 63, 0.32), transparent 45%), #0f0d18;
+  color: #f1eff9;
+}
+
+html.dark .rounded-xl {
+  box-shadow: 0 8px 28px -4px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+html.dark .pro-card:hover {
+  box-shadow: 0 14px 32px -6px rgba(88, 69, 145, 0.35), 0 4px 12px rgba(0, 0, 0, 0.45);
+  border-color: rgba(167, 139, 250, 0.45);
+}
+
+html.dark .bg-app-canvas {
+  background-color: #0f0d18;
+}
+
+html.dark .bg-slate-50 {
+  background-color: #181526;
+}
+
+html.dark .bg-slate-100 {
+  background-color: #211d33;
+}
+
+html.dark .bg-white,
+html.dark .bg-white\/80,
+html.dark .bg-white\/85,
+html.dark .bg-white\/70,
+html.dark .bg-white\/50 {
+  background-color: #181526;
+}
+
+html.dark .border-slate-200,
+html.dark .border-slate-200\/80,
+html.dark .border-slate-300,
+html.dark .border-slate-100,
+html.dark .divide-slate-200 > :not(:last-child),
+html.dark .divide-slate-100 > :not(:last-child) {
+  border-color: #2b2542;
+}
+
+html.dark .text-slate-900,
+html.dark .text-slate-800 {
+  color: #f1eff9;
+}
+
+html.dark .text-slate-700,
+html.dark .text-slate-600 {
+  color: #d6d1e8;
+}
+
+html.dark .text-slate-500,
+html.dark .text-slate-400 {
+  color: #9e96ba;
+}
+
+html.dark .bg-blue-50,
+html.dark .bg-blue-50\/70 {
+  background-color: rgba(67, 52, 112, 0.32);
+}
+
+html.dark .text-blue-700 {
+  color: #ddd6fe;
+}
+
+html.dark input,
+html.dark textarea,
+html.dark select {
+  color: #f1eff9;
+  background-color: #0f0d18;
+  border-color: #352e52;
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #7c7499;
+}
+
+html.dark .hover\:bg-slate-50:hover,
+html.dark .hover\:bg-slate-100:hover {
+  background-color: #211d33;
+}
+
+html.dark .hover\:bg-blue-50:hover,
+html.dark .hover\:bg-blue-50\/40:hover,
+html.dark .hover\:bg-blue-50\/50:hover,
+html.dark .hover\:bg-blue-50\/60:hover {
+  background-color: rgba(111, 78, 55, 0.22);
+}
+
 @keyframes fadeIn {
   from {
     opacity: 0;
@@ -62,21 +220,36 @@ textarea::placeholder {
   }
 }
 
-@keyframes pageEnter {
-  from {
-    opacity: 0;
-    transform: translateY(12px) scale(0.99);
+@keyframes pageRoundOpen {
+  0% {
+    opacity: 0.25;
+    transform: scale(0.95);
+    clip-path: circle(0% at 50% 45%);
   }
-  to {
+  100% {
     opacity: 1;
-    transform: none;
+    transform: scale(1);
+    clip-path: circle(145% at 50% 45%);
+  }
+}
+
+@keyframes pageRoundClose {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+    clip-path: circle(145% at 50% 45%);
+  }
+  100% {
+    opacity: 0.15;
+    transform: scale(0.95);
+    clip-path: circle(0% at 50% 45%);
   }
 }
 
 @keyframes modalIn {
   from {
     opacity: 0;
-    transform: scale(0.92) translateY(16px);
+    transform: scale(0.82) translateY(20px);
   }
   to {
     opacity: 1;
@@ -91,18 +264,18 @@ textarea::placeholder {
   }
   to {
     opacity: 0;
-    transform: scale(0.92) translateY(16px);
+    transform: scale(0.84) translateY(16px);
   }
 }
 
 @keyframes dropdownIn {
   from {
     opacity: 0;
-    transform: scale(0.95) translate3d(0, -4px, 0);
+    transform: scaleY(0.88) scaleX(0.97) translate3d(0, -6px, 0);
   }
   to {
     opacity: 1;
-    transform: scale(1) translate3d(0, 0, 0);
+    transform: scaleY(1) scaleX(1) translate3d(0, 0, 0);
   }
 }
 
@@ -127,32 +300,39 @@ textarea::placeholder {
 }
 
 .animate-fade-in {
-  animation: fadeIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: fadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-fade-out {
-  animation: fadeOut 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: fadeOut 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-slide-up {
-  animation: pageEnter 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: pageRoundOpen 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .animate-page-enter {
-  animation: pageEnter 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: clip-path, transform, opacity;
+  animation: pageRoundOpen 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-page-exit {
+  will-change: clip-path, transform, opacity;
+  animation: pageRoundClose 0.24s cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }
 
 .animate-modal-in {
-  animation: modalIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: modalIn 0.46s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-modal-out {
-  animation: modalOut 0.24s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  animation: modalOut 0.32s cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }
 
 .animate-dropdown-in {
   will-change: transform, opacity;
-  animation: dropdownIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  transform-origin: top center;
+  animation: dropdownIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-slide-in-left {

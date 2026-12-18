@@ -1,5 +1,5 @@
-import AppShell from "@/components/appshell";
-import AddAccountForm from "@/components/addaccountform";
+import AppShell from "@/components/common/appshell";
+import AddAccountForm from "@/components/accountscomponents/addaccountform";
 
 export const metadata = {
     title: "Add Pool Account | Campaign Salesforce",

@@ -1,5 +1,5 @@
-import AppShell from "@/components/appshell";
-import BulkImportForm from "@/components/bulkimportform";
+import AppShell from "@/components/common/appshell";
+import BulkImportForm from "@/components/accountscomponents/bulkimportform";
 
 export const metadata = {
     title: "Bulk Import Pool Accounts | Campaign Salesforce",

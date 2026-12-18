@@ -1,6 +1,11 @@
 import { Suspense } from "react";
-import AppShell from "@/components/appshell";
-import CampaignLeadStep from "@/components/campaignleadstep";
+import dynamic from "next/dynamic";
+import AppShell from "@/components/common/appshell";
+import PageLoader from "@/components/common/pageloader";
+
+const CampaignLeadStep = dynamic(() => import("@/components/campaigncomponents/campaignleadstep"), {
+    loading: () => <PageLoader variant="wizard" />
+});
 
 export const metadata = {
     title: "Select Campaign Leads | Campaign Salesforce",
@@ -10,7 +15,7 @@ export const metadata = {
 export default function CampaignLeadsPage() {
     return (
         <AppShell>
-            <Suspense fallback={<div className="p-6 text-sm text-slate-500">Loading...</div>}>
+            <Suspense fallback={<PageLoader variant="wizard" />}>
                 <CampaignLeadStep />
             </Suspense>
         </AppShell>

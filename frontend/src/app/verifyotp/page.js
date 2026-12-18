@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import VerifyOtpForm from "@/components/verifyotpform";
+import VerifyOtpForm from "@/components/authcomponents/verifyotpform";
 
 export const metadata = {
     title: "Verify OTP | Campaign Salesforce",

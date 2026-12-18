@@ -1,4 +1,4 @@
-import ForgotPasswordForm from "@/components/forgotpasswordform";
+import ForgotPasswordForm from "@/components/authcomponents/forgotpasswordform";
 
 export const metadata = {
     title: "Forgot Password | Campaign Salesforce",

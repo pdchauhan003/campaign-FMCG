@@ -1,6 +1,11 @@
 import { Suspense } from "react";
-import AppShell from "@/components/appshell";
-import CampaignPreviewStep from "@/components/campaignpreviewstep";
+import dynamic from "next/dynamic";
+import AppShell from "@/components/common/appshell";
+import PageLoader from "@/components/common/pageloader";
+
+const CampaignPreviewStep = dynamic(() => import("@/components/campaigncomponents/campaignpreviewstep"), {
+    loading: () => <PageLoader variant="wizard" />
+});
 
 export const metadata = {
     title: "Review & Launch Campaign | Campaign Salesforce",
@@ -10,7 +15,7 @@ export const metadata = {
 export default function CampaignPreviewPage() {
     return (
         <AppShell>
-            <Suspense fallback={<div className="p-6 text-sm text-slate-500">Loading...</div>}>
+            <Suspense fallback={<PageLoader variant="wizard" />}>
                 <CampaignPreviewStep />
             </Suspense>
         </AppShell>

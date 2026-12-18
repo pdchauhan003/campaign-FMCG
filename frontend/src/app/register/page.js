@@ -1,4 +1,4 @@
-import RegisterForm from "@/components/registerform";
+import RegisterForm from "@/components/authcomponents/registerform";
 
 export const metadata = {
     title: "Register | Campaign Salesforce",

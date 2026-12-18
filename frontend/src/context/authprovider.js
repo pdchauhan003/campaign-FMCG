@@ -3,55 +3,49 @@
 import { createContext, useContext, useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { io } from "socket.io-client";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "@/api/api";
+import { queryKeys } from "@/queries/queryKeys";
+import { useUiStore } from "@/store/useUiStore";
+import { useCampaignDraftStore } from "@/store/useCampaignDraftStore";
 
 const AuthContext = createContext(null);
 
-const SOCKET_URL = process.env.NEXT_PUBLIC_SOCKET_URL || "http://localhost:5002";
+const SOCKET_URL = process.env.NEXT_PUBLIC_SOCKET_URL || "http://localhost:5010";
 
 export function AuthProvider({ children }) {
     const router = useRouter();
-    const [user, setUser] = useState(null);
-    const [loading, setLoading] = useState(true);
+    const queryClient = useQueryClient();
+
+    const sidebarOpen = useUiStore((state) => state.sidebarOpen);
+    const socketConnected = useUiStore((state) => state.socketConnected);
+    const hydrateSidebar = useUiStore((state) => state.hydrateSidebar);
+    const toggleSidebar = useUiStore((state) => state.toggleSidebar);
+    const setSocketConnected = useUiStore((state) => state.setSocketConnected);
+    const resetCampaignDraft = useCampaignDraftStore((state) => state.resetCampaignDraft);
     const [socket, setSocket] = useState(null);
-    const [socketConnected, setSocketConnected] = useState(false);
-    const [sidebarOpen, setSidebarOpen] = useState(true);
 
     useEffect(() => {
-        if (typeof window !== "undefined") {
-            const saved = localStorage.getItem("sidebarOpen");
-            if (saved !== null) {
-                setSidebarOpen(saved === "true");
-            } else if (window.innerWidth < 768) {
-                setSidebarOpen(false);
+        hydrateSidebar();
+    }, [hydrateSidebar]);
+
+    const {
+        data: user = null,
+        isLoading: loading,
+        refetch: fetchCurrentUser
+    } = useQuery({
+        queryKey: queryKeys.auth.me,
+        queryFn: async () => {
+            try {
+                const res = await api.get("/auth/me");
+                return res.data?.data?.user || null;
+            } catch {
+                return null;
             }
-        }
-    }, []);
-
-    const toggleSidebar = useCallback((nextOpen) => {
-        setSidebarOpen((prev) => {
-            const resolved = typeof nextOpen === "boolean" ? nextOpen : !prev;
-            if (typeof window !== "undefined") {
-                localStorage.setItem("sidebarOpen", String(resolved));
-            }
-            return resolved;
-        });
-    }, []);
-
-    const fetchCurrentUser = useCallback(async () => {
-        try {
-            const res = await api.get("/auth/me");
-            setUser(res.data?.data?.user || null);
-        } catch {
-            setUser(null);
-        } finally {
-            setLoading(false);
-        }
-    }, []);
-
-    useEffect(() => {
-        fetchCurrentUser();
-    }, [fetchCurrentUser]);
+        },
+        staleTime: 60 * 1000,
+        retry: false
+    });
 
     // Connect Socket.IO when user is authenticated
     useEffect(() => {
@@ -88,31 +82,48 @@ export function AuthProvider({ children }) {
             setSocketConnected(false);
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [user?._id]);
+    }, [user?._id, setSocketConnected]);
 
-    const login = async (credentials) => {
-        const res = await api.post("/auth/login", credentials);
-        const loggedInUser = res.data?.data?.user || null;
-        setUser(loggedInUser);
-        router.replace("/");
-        return res.data;
-    };
+    const loginMutation = useMutation({
+        mutationFn: async (credentials) => {
+            const res = await api.post("/auth/login", credentials);
+            return res.data;
+        },
+        onSuccess: (data) => {
+            const loggedInUser = data?.data?.user || null;
+            queryClient.setQueryData(queryKeys.auth.me, loggedInUser);
+            router.replace("/");
+        }
+    });
 
-    const register = async (payload) => {
-        const res = await api.post("/auth/register", payload);
-        return res.data;
-    };
+    const registerMutation = useMutation({
+        mutationFn: async (payload) => {
+            const res = await api.post("/auth/register", payload);
+            return res.data;
+        }
+    });
 
-    const verifyOtp = async (payload) => {
-        const res = await api.post("/auth/verify-otp", payload);
-        router.replace("/login");
-        return res.data;
-    };
+    const verifyOtpMutation = useMutation({
+        mutationFn: async (payload) => {
+            const res = await api.post("/auth/verify-otp", payload);
+            return res.data;
+        },
+        onSuccess: () => {
+            router.replace("/login");
+        }
+    });
 
-    const resendOtp = async (email) => {
-        const res = await api.post("/auth/resend-otp", { email });
-        return res.data;
-    };
+    const resendOtpMutation = useMutation({
+        mutationFn: async (email) => {
+            const res = await api.post("/auth/resend-otp", { email });
+            return res.data;
+        }
+    });
+
+    const login = (credentials) => loginMutation.mutateAsync(credentials);
+    const register = (payload) => registerMutation.mutateAsync(payload);
+    const verifyOtp = (payload) => verifyOtpMutation.mutateAsync(payload);
+    const resendOtp = (email) => resendOtpMutation.mutateAsync(email);
 
     const logout = async () => {
         try {
@@ -120,11 +131,13 @@ export function AuthProvider({ children }) {
         } catch {
             // Proceed to clear client state and redirect even if session already expired
         } finally {
-            setUser(null);
+            queryClient.clear();
+            resetCampaignDraft();
             if (socket) {
                 socket.disconnect();
                 setSocket(null);
             }
+            setSocketConnected(false);
             window.location.replace("/login?logout=1");
         }
     };
@@ -152,9 +165,9 @@ export function AuthProvider({ children }) {
 }
 
 export function useAuth() {
-    const context = useContext(AuthContext);
-    if (!context) {
+    const ctx = useContext(AuthContext);
+    if (!ctx) {
         throw new Error("useAuth must be used inside AuthProvider");
     }
-    return context;
+    return ctx;
 }

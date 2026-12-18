@@ -1,5 +1,10 @@
-import AppShell from "@/components/appshell";
-import LeadsManager from "@/components/leadsmanager";
+import dynamic from "next/dynamic";
+import AppShell from "@/components/common/appshell";
+import PageLoader from "@/components/common/pageloader";
+
+const LeadsManager = dynamic(() => import("@/components/leadscomponents/leadsmanager"), {
+    loading: () => <PageLoader variant="table" />
+});
 
 export const metadata = {
     title: "Leads | Campaign Salesforce",

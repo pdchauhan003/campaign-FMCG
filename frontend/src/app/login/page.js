@@ -1,4 +1,4 @@
-import LoginForm from "@/components/loginform";
+import LoginForm from "@/components/authcomponents/loginform";
 
 export const metadata = {
     title: "Login | Campaign Salesforce",
