@@ -1,26 +1,31 @@
 "use client";
 
 import Link from "next/link";
+import { useCampaign } from "@/queries/useCampaigns";
+import { canAccessStep, isStepCompleted } from "@/utils/campaignPermissions";
 
 const STEPS = [
-    { step: 1, label: "Configuration", path: "/campaign/create" },
-    { step: 2, label: "Email", path: "/campaign/create/email" },
-    { step: 3, label: "Leads", path: "/campaign/create/leads" },
-    { step: 4, label: "Accounts", path: "/campaign/create/accounts" },
-    { step: 5, label: "Distribution", path: "/campaign/create/distribution" },
-    { step: 6, label: "Schedule", path: "/campaign/create/scheduling" },
-    { step: 7, label: "Review", path: "/campaign/create/preview" }
+    { step: 1, key: "config", label: "Configuration", path: "/campaign/create" },
+    { step: 2, key: "email", label: "Email", path: "/campaign/create/email" },
+    { step: 3, key: "leads", label: "Leads", path: "/campaign/create/leads" },
+    { step: 4, key: "accounts", label: "Accounts", path: "/campaign/create/accounts" },
+    { step: 5, key: "distribution", label: "Distribution", path: "/campaign/create/distribution" },
+    { step: 6, key: "schedule", label: "Schedule", path: "/campaign/create/scheduling" },
+    { step: 7, key: "preview", label: "Review", path: "/campaign/create/preview" }
 ];
 
 export default function CampaignStepper({ currentStep, campaignId }) {
+    const { data: campaign } = useCampaign(campaignId);
+
     return (
         <div className="w-full bg-white border border-slate-200 rounded-xl p-3 shadow-xs overflow-x-auto no-scrollbar">
             <div className="grid grid-flow-col auto-cols-fr gap-2 min-w-[720px]">
                 {STEPS.map((s) => {
                     const isActive = s.step === currentStep;
-                    const isCompleted = s.step < currentStep;
+                    const isCompleted = s.step < currentStep || isStepCompleted(s.key, campaign);
                     const href = campaignId ? `${s.path}?id=${campaignId}` : s.path;
-                    const canNavigate = Boolean(campaignId) || s.step === 1;
+                    const canNavigate =
+                        s.step === 1 || (Boolean(campaignId) && canAccessStep(s.step, campaign));
 
                     const badgeCls = isActive
                         ? "bg-blue-600 text-white shadow-xs"
@@ -41,7 +46,7 @@ export default function CampaignStepper({ currentStep, campaignId }) {
                                         : "bg-white text-slate-700 border border-slate-200"
                                 }`}
                             >
-                                {isCompleted ? "✓" : s.step}
+                                {isCompleted && !isActive ? "✓" : s.step}
                             </span>
                             <span className="truncate">{s.label}</span>
                         </span>

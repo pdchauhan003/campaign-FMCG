@@ -13,6 +13,8 @@ export const getBullRedisConnection = () => {
 };
 
 let warmupQueue = null;
+let heartbeatTimer = null;
+const FIVE_MINUTES_MS = 5 * 60 * 1000;
 
 export const getWarmupQueue = () => {
     if (!warmupQueue) {
@@ -24,17 +26,60 @@ export const getWarmupQueue = () => {
 };
 
 /**
- * Schedule automatic warm-up emails every 5 minutes.
+ * Schedule automatic warm-up emails every 5 minutes using BullMQ Job Scheduler,
+ * an immediate startup tick, and a reliable 5-minute heartbeat fallback.
  */
 export const scheduleWarmupTick = async () => {
     const queue = getWarmupQueue();
-    await queue.add(
-        "warmup-tick",
-        {},
+
+    await queue.upsertJobScheduler(
+        "warmup-tick-scheduler",
+        { every: FIVE_MINUTES_MS },
         {
-            repeat: { every: 5 * 60 * 1000 },
-            removeOnComplete: 20,
-            removeOnFail: 20
+            name: "warmup-tick",
+            data: {},
+            opts: {
+                removeOnComplete: 20,
+                removeOnFail: 20
+            }
         }
     );
+
+    await queue.add(
+        "warmup-immediate",
+        {},
+        {
+            removeOnComplete: 10,
+            removeOnFail: 10
+        }
+    );
+
+    // Reliable in-process 5-minute heartbeat in case BullMQ delayed-job scheduler misses a beat
+    if (!heartbeatTimer) {
+        heartbeatTimer = setInterval(async () => {
+            try {
+                await queue.add(
+                    "warmup-heartbeat",
+                    {},
+                    {
+                        removeOnComplete: 10,
+                        removeOnFail: 10
+                    }
+                );
+            } catch (err) {
+                console.error("Warm-up heartbeat enqueue error:", err.message);
+            }
+        }, FIVE_MINUTES_MS);
+
+        if (typeof heartbeatTimer.unref === "function") {
+            heartbeatTimer.unref();
+        }
+    }
+};
+
+export const stopWarmupScheduler = () => {
+    if (heartbeatTimer) {
+        clearInterval(heartbeatTimer);
+        heartbeatTimer = null;
+    }
 };

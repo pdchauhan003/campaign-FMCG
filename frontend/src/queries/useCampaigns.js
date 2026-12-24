@@ -120,3 +120,37 @@ export function useLaunchCampaign(id) {
         }
     });
 }
+
+export function useCopyCampaign() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: async (id) => {
+            const res = await api.post(`/campaigns/${id}/copy`);
+            return res.data?.data?.campaign;
+        },
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: queryKeys.campaigns.all });
+            queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all });
+        }
+    });
+}
+
+export function useAddMoreLeads() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: async ({ id, leadIds, manualDistribution }) => {
+            const res = await api.post(`/campaigns/${id}/leads`, {
+                leadIds,
+                ...(manualDistribution ? { manualDistribution } : {})
+            });
+            return res.data?.data;
+        },
+        onSuccess: (_, { id }) => {
+            if (id) {
+                queryClient.invalidateQueries({ queryKey: queryKeys.campaigns.detail(id) });
+            }
+            queryClient.invalidateQueries({ queryKey: queryKeys.campaigns.all });
+            queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all });
+        }
+    });
+}

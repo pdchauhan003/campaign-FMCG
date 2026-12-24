@@ -4,6 +4,7 @@ import WarmupPool from "../models/mongodb/WarmupPool.js";
 import EmailLog from "../models/mongodb/EmailLog.js";
 import { decryptSecret } from "../assets/security/encryption.js";
 import { getIO } from "../config/socketConnection.js";
+import { checkDomainDns } from "../utils/dnsHelper.js";
 
 const WARMUP_TOPICS = [
     {
@@ -58,8 +59,10 @@ export const calculateHealthScore = (stats = {}, dnsHealth = {}) => {
 /**
  * Sender -> Pool only.
  * Sender accounts NEVER email other Sender accounts.
+ * Returns up to `maxRecipients` distinct active pool accounts so adding
+ * more Warm-up Pool accounts genuinely scales warm-up throughput.
  */
-export const selectPoolRecipientForSender = async () => {
+export const selectPoolRecipientsForSender = async (maxRecipients = 3) => {
     const poolCandidates = await WarmupPool.find({
         activity: "active",
         isVerified: true,
@@ -69,8 +72,14 @@ export const selectPoolRecipientForSender = async () => {
         .limit(30)
         .lean();
 
-    if (poolCandidates.length === 0) return null;
-    return poolCandidates[Math.floor(Math.random() * poolCandidates.length)];
+    if (poolCandidates.length === 0) return [];
+    const shuffled = [...poolCandidates].sort(() => Math.random() - 0.5);
+    return shuffled.slice(0, maxRecipients);
+};
+
+export const selectPoolRecipientForSender = async () => {
+    const [first] = await selectPoolRecipientsForSender(1);
+    return first || null;
 };
 
 /**
@@ -141,9 +150,24 @@ export const emitHealthUpdate = (account) => {
  * 2. Warmup Pool Accounts -> Other Warmup Pool Accounts
  */
 export const runWarmupCycle = async () => {
-    // 1. Sender -> Pool
+    // Reset daily counters if any active account hasn't been reset today
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+
+    await Promise.all([
+        EmailAccount.updateMany(
+            { sentToday: { $gt: 0 }, updatedAt: { $lt: startOfToday } },
+            { $set: { sentToday: 0 } }
+        ),
+        WarmupPool.updateMany(
+            { $or: [{ sentToday: { $gt: 0 } }, { receivedToday: { $gt: 0 } }], updatedAt: { $lt: startOfToday } },
+            { $set: { sentToday: 0, receivedToday: 0 } }
+        )
+    ]);
+
+    // 1. Sender -> Pool (continue warming even after 100% unless manually paused)
     const activeSenders = await EmailAccount.find({
-        activity: "active",
+        activity: { $in: ["active", "completed"] },
         isVerified: true,
         $expr: { $lt: ["$sentToday", "$dailyLimit"] }
     })
@@ -151,6 +175,20 @@ export const runWarmupCycle = async () => {
         .limit(20);
 
     for (const sender of activeSenders) {
+        // Re-check DNS once if all flags were false (e.g. transient DNS failure on creation)
+        if (!sender.dnsHealth?.mx && !sender.dnsHealth?.spf && !sender.dnsHealth?.dmarc) {
+            try {
+                const refreshedDns = await checkDomainDns(sender.email);
+                if (refreshedDns.mx || refreshedDns.spf || refreshedDns.dmarc) {
+                    sender.dnsHealth = refreshedDns;
+                    sender.healthScore = calculateHealthScore(sender.warmupStats, refreshedDns);
+                    await sender.save();
+                    emitHealthUpdate(sender);
+                }
+            } catch {
+                // Ignore transient DNS lookup errors
+            }
+        }
         const recipient = await selectPoolRecipientForSender();
         if (!recipient) continue;
 

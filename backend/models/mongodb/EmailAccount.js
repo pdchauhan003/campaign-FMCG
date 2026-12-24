@@ -124,9 +124,6 @@ emailAccountSchema.index({ userId: 1, healthScore: -1, status: 1 });
 
 emailAccountSchema.pre("save", function () {
     this.isCampaignReady = this.healthScore >= 70;
-    if (this.healthScore >= 100) {
-        this.activity = "completed";
-    }
 });
 
 const EmailAccount = mongoose.model("EmailAccount", emailAccountSchema);

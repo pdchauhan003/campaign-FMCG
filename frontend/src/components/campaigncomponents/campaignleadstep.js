@@ -6,9 +6,11 @@ import { useToast } from "@/context/toastprovider";
 import { useCampaign, useUpdateCampaign } from "@/queries/useCampaigns";
 import { useLeads } from "@/queries/useLeads";
 import { useCampaignDraftStore } from "@/store/useCampaignDraftStore";
+import { isFieldEditable } from "@/utils/campaignPermissions";
 import CampaignStepper from "@/components/campaigncomponents/campaignstepper";
 import useDebounce from "@/hooks/useDebounce";
 import DataTable from "@/components/common/datatable";
+import SearchInput from "@/components/common/searchinput";
 import { INDUSTRIES, LEAD_SOURCES, LEAD_STATUSES } from "@/utils/leadconstants";
 
 export default function CampaignLeadStep() {
@@ -75,9 +77,19 @@ export default function CampaignLeadStep() {
         setSelectedLeadIds([]);
     }, [setSelectedLeadIds]);
 
+    const canEditLeads = isFieldEditable(campaign?.status, "leads");
+
     const saveAndNavigate = useCallback(
         async (targetPath) => {
             if (!campaignId) return;
+            if (!canEditLeads) {
+                router.push(`${targetPath}?id=${campaignId}`);
+                return;
+            }
+            if (selectedIds.length === 0) {
+                showToast("Please select at least 1 lead", "error");
+                return;
+            }
             try {
                 await updateCampaignMutation.mutateAsync({
                     leadIds: selectedIds,
@@ -88,7 +100,7 @@ export default function CampaignLeadStep() {
                 showToast(err.response?.data?.message || "Failed to save selected leads", "error");
             }
         },
-        [campaignId, selectedIds, updateCampaignMutation, router, showToast]
+        [campaignId, canEditLeads, selectedIds, updateCampaignMutation, router, showToast]
     );
 
     const columns = useMemo(
@@ -108,8 +120,11 @@ export default function CampaignLeadStep() {
                     return (
                         <button
                             type="button"
+                            disabled={!canEditLeads}
                             onClick={() => toggleLead(lead._id)}
-                            className={`px-3 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                            className={`px-3 py-1 rounded-lg text-xs font-medium transition-all disabled:opacity-50 ${
+                                canEditLeads ? "cursor-pointer" : "cursor-not-allowed"
+                            } ${
                                 isSelected
                                     ? "bg-blue-600 text-white"
                                     : "border border-slate-300 text-slate-700 hover:bg-slate-100"
@@ -121,7 +136,7 @@ export default function CampaignLeadStep() {
                 }
             }
         ],
-        [selectedIdSet, toggleLead]
+        [selectedIdSet, toggleLead, canEditLeads]
     );
 
     return (
@@ -158,15 +173,14 @@ export default function CampaignLeadStep() {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
-                    <input
-                        type="text"
+                    <SearchInput
                         value={search}
-                        onChange={(e) => {
-                            setSearch(e.target.value);
+                        onChange={(val) => {
+                            setSearch(val);
                             setPage(1);
                         }}
                         placeholder="Search leads by name or email..."
-                        className="border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-white text-slate-900"
+                        className="w-full"
                     />
                     <select
                         value={industry}

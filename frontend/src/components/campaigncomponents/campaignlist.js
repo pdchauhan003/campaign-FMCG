@@ -4,13 +4,23 @@ import { useState, useEffect, useMemo, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/context/toastprovider";
-import { useCampaigns, useDeleteCampaign, useUpdateCampaignStatus } from "@/queries/useCampaigns";
+import {
+    useCampaigns,
+    useCopyCampaign,
+    useDeleteCampaign,
+    useUpdateCampaignStatus
+} from "@/queries/useCampaigns";
 import { useFiltersStore } from "@/store/useFiltersStore";
+import { getCampaignRowActions } from "@/utils/campaignPermissions";
 import useDebounce from "@/hooks/useDebounce";
 import withAuthGuard from "@/hoc/withAuthGuard";
 import { CAMPAIGN_CATEGORIES, CAMPAIGN_STATUSES } from "@/utils/campaignconstants";
 import AnimatedSelect from "@/components/common/animatedselect";
 import { CampaignCardSkeleton, SkeletonBlock } from "@/components/common/skeletons";
+import ActionMenu from "@/components/common/actionmenu";
+import SearchInput from "@/components/common/searchinput";
+import ConfirmDialog from "@/components/common/confirmdialog";
+import AddMoreLeadsDialog from "@/components/campaigncomponents/addmoreleadsdialog";
 
 function CampaignList() {
     const router = useRouter();
@@ -29,7 +39,8 @@ function CampaignList() {
 
     const debouncedSearch = useDebounce(search.trim(), 450);
 
-    const [openMenuId, setOpenMenuId] = useState(null);
+    const [confirmDeleteCampaign, setConfirmDeleteCampaign] = useState(null);
+    const [addMoreCampaign, setAddMoreCampaign] = useState(null);
 
     const queryParams = useMemo(
         () => ({
@@ -62,10 +73,22 @@ function CampaignList() {
 
     const statusMutation = useUpdateCampaignStatus();
     const deleteMutation = useDeleteCampaign();
+    const copyMutation = useCopyCampaign();
+
+    const handleCopy = useCallback(
+        async (id) => {
+            try {
+                await copyMutation.mutateAsync(id);
+                showToast("Campaign copied as draft", "success");
+            } catch (err) {
+                showToast(err.response?.data?.message || "Failed to copy campaign", "error");
+            }
+        },
+        [copyMutation, showToast]
+    );
 
     const handleStatusChange = useCallback(
         async (id, nextStatus) => {
-            setOpenMenuId(null);
             try {
                 await statusMutation.mutateAsync({ id, status: nextStatus });
                 showToast(`Campaign updated to ${nextStatus}`, "success");
@@ -76,18 +99,16 @@ function CampaignList() {
         [statusMutation, showToast]
     );
 
-    const handleDelete = useCallback(
-        async (id) => {
-            setOpenMenuId(null);
-            try {
-                await deleteMutation.mutateAsync(id);
-                showToast("Campaign deleted", "success");
-            } catch (err) {
-                showToast(err.response?.data?.message || "Failed to delete campaign", "error");
-            }
-        },
-        [deleteMutation, showToast]
-    );
+    const handleConfirmDelete = useCallback(async () => {
+        if (!confirmDeleteCampaign) return;
+        try {
+            await deleteMutation.mutateAsync(confirmDeleteCampaign._id);
+            showToast("Campaign deleted", "success");
+            setConfirmDeleteCampaign(null);
+        } catch (err) {
+            showToast(err.response?.data?.message || "Failed to delete campaign", "error");
+        }
+    }, [confirmDeleteCampaign, deleteMutation, showToast]);
 
     const { byStatus } = stats;
 
@@ -167,15 +188,14 @@ function CampaignList() {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <input
-                        type="text"
+                    <SearchInput
                         value={search}
-                        onChange={(e) => {
-                            setSearch(e.target.value);
+                        onChange={(val) => {
+                            setSearch(val);
                             setPage(1);
                         }}
                         placeholder="Search campaigns, tags, desc..."
-                        className="border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-blue-600"
+                        className="w-full"
                     />
 
                     <AnimatedSelect
@@ -238,66 +258,87 @@ function CampaignList() {
                                             <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700 capitalize">
                                                 {c.status}
                                             </span>
-                                            <button
-                                                type="button"
-                                                onClick={() =>
-                                                    setOpenMenuId(openMenuId === c._id ? null : c._id)
-                                                }
-                                                className="px-2 py-0.5 border border-slate-200 rounded-lg text-sm hover:bg-slate-100 cursor-pointer"
-                                            >
-                                                ⋮
-                                            </button>
+                                            <ActionMenu
+                                                ariaLabel="Campaign actions"
+                                                buttonClassName="px-2 py-0.5 border border-slate-200 rounded-lg text-sm hover:bg-slate-100 cursor-pointer"
+                                                items={getCampaignRowActions(c.status).map((actionKey) => {
+                                                    switch (actionKey) {
+                                                        case "preview":
+                                                            return {
+                                                                key: "preview",
+                                                                label: "Preview Campaign",
+                                                                onClick: () =>
+                                                                    router.push(`/campaign/create/preview?id=${c._id}`)
+                                                            };
+                                                        case "activate":
+                                                            return {
+                                                                key: "activate",
+                                                                label: "Activate Campaign",
+                                                                onClick: () => handleStatusChange(c._id, "running")
+                                                            };
+                                                        case "edit":
+                                                            return {
+                                                                key: "edit",
+                                                                label: "Edit Campaign",
+                                                                onClick: () =>
+                                                                    router.push(`/campaign/create?id=${c._id}`)
+                                                            };
+                                                        case "addLeads":
+                                                            return {
+                                                                key: "addLeads",
+                                                                label: "Add More Leads",
+                                                                onClick: () => setAddMoreCampaign(c)
+                                                            };
+                                                        case "moveToDraft":
+                                                            return {
+                                                                key: "moveToDraft",
+                                                                label: "Move to Draft",
+                                                                onClick: () => handleStatusChange(c._id, "draft")
+                                                            };
+                                                        case "pause":
+                                                            return {
+                                                                key: "pause",
+                                                                label: "Pause Campaign",
+                                                                onClick: () => handleStatusChange(c._id, "paused")
+                                                            };
+                                                        case "resume":
+                                                            return {
+                                                                key: "resume",
+                                                                label: "Resume",
+                                                                onClick: () => handleStatusChange(c._id, "running")
+                                                            };
+                                                        case "stop":
+                                                            return {
+                                                                key: "stop",
+                                                                label: "Stop Campaign",
+                                                                onClick: () => handleStatusChange(c._id, "stopped")
+                                                            };
+                                                        case "copy":
+                                                            return {
+                                                                key: "copy",
+                                                                label: "Copy Campaign",
+                                                                onClick: () => handleCopy(c._id)
+                                                            };
+                                                        case "analytics":
+                                                            return {
+                                                                key: "analytics",
+                                                                label: "View Analytics",
+                                                                onClick: () =>
+                                                                    router.push(`/campaign/create/preview?id=${c._id}`)
+                                                            };
+                                                        case "delete":
+                                                        default:
+                                                            return {
+                                                                key: "delete",
+                                                                label: "Delete",
+                                                                danger: true,
+                                                                onClick: () => setConfirmDeleteCampaign(c)
+                                                            };
+                                                    }
+                                                })}
+                                            />
                                         </div>
                                     </div>
-
-                                    {openMenuId === c._id && (
-                                        <div className="absolute right-5 top-12 z-20 w-44 bg-white border border-slate-200 rounded-lg shadow-md py-1 animate-dropdown-in">
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    setOpenMenuId(null);
-                                                    router.push(`/campaign/create/preview?id=${c._id}`);
-                                                }}
-                                                className="block w-full text-left px-3 py-1.5 text-xs text-slate-800 hover:bg-blue-50 hover:text-blue-700 cursor-pointer"
-                                            >
-                                                Preview Campaign
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    setOpenMenuId(null);
-                                                    router.push(`/campaign/create?id=${c._id}`);
-                                                }}
-                                                className="block w-full text-left px-3 py-1.5 text-xs text-slate-800 hover:bg-blue-50 hover:text-blue-700 cursor-pointer"
-                                            >
-                                                Edit Campaign
-                                            </button>
-                                            {c.status === "running" ? (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleStatusChange(c._id, "paused")}
-                                                    className="block w-full text-left px-3 py-1.5 text-xs text-slate-800 hover:bg-blue-50 hover:text-blue-700 cursor-pointer"
-                                                >
-                                                    Pause Campaign
-                                                </button>
-                                            ) : c.status !== "completed" ? (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleStatusChange(c._id, "running")}
-                                                    className="block w-full text-left px-3 py-1.5 text-xs text-slate-800 hover:bg-blue-50 hover:text-blue-700 cursor-pointer"
-                                                >
-                                                    Activate Campaign
-                                                </button>
-                                            ) : null}
-                                            <button
-                                                type="button"
-                                                onClick={() => handleDelete(c._id)}
-                                                className="block w-full text-left px-3 py-1.5 text-xs text-red-600 hover:bg-red-50 cursor-pointer"
-                                            >
-                                                Delete
-                                            </button>
-                                        </div>
-                                    )}
 
                                     <div className="flex flex-wrap gap-1.5">
                                         <span className="px-2 py-0.5 rounded-md text-[11px] bg-slate-100 text-slate-700 capitalize">
@@ -396,6 +437,22 @@ function CampaignList() {
                     </button>
                 </div>
             </div>
+            <ConfirmDialog
+                open={Boolean(confirmDeleteCampaign)}
+                title="Delete Campaign"
+                message={`Are you sure you want to delete "${confirmDeleteCampaign?.name || ""}"? This action cannot be undone.`}
+                confirmLabel="Delete"
+                loading={deleteMutation.isPending}
+                onConfirm={handleConfirmDelete}
+                onCancel={() => setConfirmDeleteCampaign(null)}
+            />
+
+            {addMoreCampaign && (
+                <AddMoreLeadsDialog
+                    campaign={addMoreCampaign}
+                    onClose={() => setAddMoreCampaign(null)}
+                />
+            )}
         </div>
     );
 }

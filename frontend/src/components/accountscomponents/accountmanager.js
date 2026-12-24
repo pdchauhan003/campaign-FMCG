@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useMemo, useCallback } from "react";
-import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/context/authprovider";
@@ -18,6 +17,10 @@ import useDebounce from "@/hooks/useDebounce";
 import withAuthGuard from "@/hoc/withAuthGuard";
 import DataTable from "@/components/common/datatable";
 import AnimatedSelect from "@/components/common/animatedselect";
+import ActionMenu from "@/components/common/actionmenu";
+import SearchInput from "@/components/common/searchinput";
+import ConfirmDialog from "@/components/common/confirmdialog";
+import Modal from "@/components/common/modal";
 
 const DEFAULT_ACCOUNT_FILTERS = { search: "", category: "all", page: 1, limit: 10 };
 
@@ -51,9 +54,9 @@ function AccountManager({ title, apiBase, routeBase }) {
 
     const debouncedSearch = useDebounce(search.trim(), 450);
 
-    const [openMenuId, setOpenMenuId] = useState(null);
     const [detailAccount, setDetailAccount] = useState(null);
     const [isClosingModal, setIsClosingModal] = useState(false);
+    const [confirmDeleteAcc, setConfirmDeleteAcc] = useState(null);
 
     const closeModal = useCallback(() => {
         setIsClosingModal(true);
@@ -129,7 +132,6 @@ function AccountManager({ title, apiBase, routeBase }) {
     }, [socket, queryClient, apiBase]);
 
     const openAccountLogs = useCallback((acc) => {
-        setOpenMenuId(null);
         setIsClosingModal(false);
         setDetailAccount(acc);
     }, []);
@@ -139,7 +141,6 @@ function AccountManager({ title, apiBase, routeBase }) {
 
     const handleActivity = useCallback(
         async (id, activity) => {
-            setOpenMenuId(null);
             try {
                 await activityMutation.mutateAsync({ id, activity });
                 showToast(`Status set to ${activity}`, "success");
@@ -150,22 +151,19 @@ function AccountManager({ title, apiBase, routeBase }) {
         [activityMutation, showToast]
     );
 
-    const handleDelete = useCallback(
-        async (id) => {
-            setOpenMenuId(null);
-            try {
-                await deleteMutation.mutateAsync(id);
-                showToast("Account deleted", "success");
-            } catch (err) {
-                showToast(err.response?.data?.message || "Failed to delete account", "error");
-            }
-        },
-        [deleteMutation, showToast]
-    );
+    const handleConfirmDelete = useCallback(async () => {
+        if (!confirmDeleteAcc) return;
+        try {
+            await deleteMutation.mutateAsync(confirmDeleteAcc._id);
+            showToast("Account deleted", "success");
+            setConfirmDeleteAcc(null);
+        } catch (err) {
+            showToast(err.response?.data?.message || "Failed to delete account", "error");
+        }
+    }, [confirmDeleteAcc, deleteMutation, showToast]);
 
     const getAccountStatus = (acc) => {
-        const health = acc.healthScore ?? 0;
-        if (health >= 100) return "completed";
+        if (acc.activity === "completed") return "active";
         if (acc.activity) return acc.activity;
         const isActive = acc.status !== undefined ? acc.status === "active" : acc.isActive;
         return isActive ? "active" : "pause";
@@ -219,57 +217,38 @@ function AccountManager({ title, apiBase, routeBase }) {
             stopPropagation: true,
             render: (acc) => {
                 const status = getAccountStatus(acc);
-                return (
-                    <>
-                        <button
-                            type="button"
-                            aria-label="Account actions"
-                            onClick={() =>
-                                setOpenMenuId(openMenuId === acc._id ? null : acc._id)
-                            }
-                            className="px-2.5 py-1 text-base leading-none border border-slate-200 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
-                        >
-                            ⋮
-                        </button>
-
-                        {openMenuId === acc._id && (
-                            <div className="absolute right-4 top-11 z-20 w-44 bg-white border border-slate-200 rounded-lg shadow-md py-1 text-left origin-top-right animate-dropdown-in">
-                                <button
-                                    type="button"
-                                    onClick={() => openAccountLogs(acc)}
-                                    className="block w-full text-left px-3 py-1.5 text-xs text-slate-800 hover:bg-blue-50 hover:text-blue-700 cursor-pointer"
-                                >
-                                    View Logs & Details
-                                </button>
-                                {status === "active" && (
-                                    <button
-                                        type="button"
-                                        onClick={() => handleActivity(acc._id, "pause")}
-                                        className="block w-full text-left px-3 py-1.5 text-xs text-slate-800 hover:bg-blue-50 hover:text-blue-700 cursor-pointer"
-                                    >
-                                        Pause
-                                    </button>
-                                )}
-                                {status === "pause" && (
-                                    <button
-                                        type="button"
-                                        onClick={() => handleActivity(acc._id, "active")}
-                                        className="block w-full text-left px-3 py-1.5 text-xs text-slate-800 hover:bg-blue-50 hover:text-blue-700 cursor-pointer"
-                                    >
-                                        Set Active
-                                    </button>
-                                )}
-                                <button
-                                    type="button"
-                                    onClick={() => handleDelete(acc._id)}
-                                    className="block w-full text-left px-3 py-1.5 text-xs text-red-600 hover:bg-red-50 cursor-pointer"
-                                >
-                                    Delete
-                                </button>
-                            </div>
-                        )}
-                    </>
-                );
+                const items = [
+                    {
+                        key: "logs",
+                        label: "View Logs & Details",
+                        onClick: () => openAccountLogs(acc)
+                    },
+                    ...(status === "active"
+                        ? [
+                              {
+                                  key: "pause",
+                                  label: "Pause",
+                                  onClick: () => handleActivity(acc._id, "pause")
+                              }
+                          ]
+                        : []),
+                    ...(status === "pause"
+                        ? [
+                              {
+                                  key: "active",
+                                  label: "Set Active",
+                                  onClick: () => handleActivity(acc._id, "active")
+                              }
+                          ]
+                        : []),
+                    {
+                        key: "delete",
+                        label: "Delete",
+                        danger: true,
+                        onClick: () => setConfirmDeleteAcc(acc)
+                    }
+                ];
+                return <ActionMenu items={items} ariaLabel="Account actions" />;
             }
         }
     ];
@@ -317,15 +296,14 @@ function AccountManager({ title, apiBase, routeBase }) {
                 <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
 
                 <div className="flex flex-wrap items-center gap-2">
-                    <input
-                        type="text"
+                    <SearchInput
                         value={search}
-                        onChange={(e) => {
-                            setSearch(e.target.value);
+                        onChange={(val) => {
+                            setSearch(val);
                             setPage(1);
                         }}
                         placeholder="Search name or email..."
-                        className="w-full sm:w-52 border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 transition-all"
+                        className="w-full sm:w-52"
                     />
 
                     <AnimatedSelect
@@ -375,69 +353,53 @@ function AccountManager({ title, apiBase, routeBase }) {
                 emptyMessage="No accounts found."
             />
 
-            {/* Account Detail & Warm-up Logs Modal rendered via Portal so it always centers in the viewport */}
-            {detailAccount &&
-                typeof document !== "undefined" &&
-                createPortal(
-                    <div
-                        onClick={closeModal}
-                        className={`fixed inset-0 z-50 bg-slate-900/30 backdrop-blur-[2px] flex items-center justify-center p-4 ${
-                            isClosingModal ? "animate-fade-out" : "animate-fade-in"
-                        }`}
-                    >
-                        <div
-                            onClick={(e) => e.stopPropagation()}
-                            className={`w-full max-w-3xl h-[78vh] max-h-[620px] bg-white border border-slate-200 rounded-xl shadow-xl p-5 space-y-4 flex flex-col ${
-                                isClosingModal ? "animate-modal-out" : "animate-modal-in"
-                            }`}
-                        >
-                            <div className="flex items-center justify-between border-b border-slate-200 pb-3 shrink-0">
-                                <div>
-                                    <h3 className="text-base font-semibold text-slate-900">
-                                        {detailAccount.name} — Warm-up Logs
-                                    </h3>
-                                    <p className="text-xs text-slate-500">{detailAccount.email}</p>
-                                </div>
-                                <button
-                                    type="button"
-                                    onClick={closeModal}
-                                    className="px-3 py-1 text-xs font-medium border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-100 active:scale-95 transition-all cursor-pointer"
-                                >
-                                    Close
-                                </button>
-                            </div>
-
-                            <div className="flex flex-wrap gap-3 text-xs text-slate-700 shrink-0">
-                                <span className="px-2.5 py-1 rounded-md bg-slate-100 capitalize">
-                                    Category: {detailAccount.category}
+            <Modal
+                open={Boolean(detailAccount)}
+                isClosing={isClosingModal}
+                title={detailAccount ? `${detailAccount.name} — Warm-up Logs` : ""}
+                subtitle={detailAccount?.email}
+                onClose={closeModal}
+            >
+                {detailAccount && (
+                    <div className="p-5 space-y-4">
+                        <div className="flex flex-wrap gap-3 text-xs text-slate-700">
+                            <span className="px-2.5 py-1 rounded-md bg-slate-100 capitalize">
+                                Category: {detailAccount.category}
+                            </span>
+                            <span className="px-2.5 py-1 rounded-md bg-blue-50 text-blue-700 font-medium">
+                                Health: {detailAccount.healthScore ?? 0} / 100
+                            </span>
+                            <span className="px-2.5 py-1 rounded-md bg-slate-100 capitalize">
+                                Status: {getAccountStatus(detailAccount)}
+                            </span>
+                            {detailAccount.dnsHealth && (
+                                <span className="px-2.5 py-1 rounded-md bg-slate-100">
+                                    DNS: MX {detailAccount.dnsHealth.mx ? "✓" : "✕"} | SPF{" "}
+                                    {detailAccount.dnsHealth.spf ? "✓" : "✕"} | DMARC{" "}
+                                    {detailAccount.dnsHealth.dmarc ? "✓" : "✕"}
                                 </span>
-                                <span className="px-2.5 py-1 rounded-md bg-blue-50 text-blue-700 font-medium">
-                                    Health: {detailAccount.healthScore ?? 0} / 100
-                                </span>
-                                <span className="px-2.5 py-1 rounded-md bg-slate-100 capitalize">
-                                    Status: {getAccountStatus(detailAccount)}
-                                </span>
-                                {detailAccount.dnsHealth && (
-                                    <span className="px-2.5 py-1 rounded-md bg-slate-100">
-                                        DNS: MX {detailAccount.dnsHealth.mx ? "✓" : "✕"} | SPF{" "}
-                                        {detailAccount.dnsHealth.spf ? "✓" : "✕"} | DMARC{" "}
-                                        {detailAccount.dnsHealth.dmarc ? "✓" : "✕"}
-                                    </span>
-                                )}
-                            </div>
-
-                            <div className="overflow-y-auto overflow-x-hidden no-scrollbar flex-1 min-h-0">
-                                <DataTable
-                                    columns={logColumns}
-                                    data={logs}
-                                    loading={logsLoading}
-                                    emptyMessage="No warm-up emails sent or received yet for this account."
-                                />
-                            </div>
+                            )}
                         </div>
-                    </div>,
-                    document.body
+
+                        <DataTable
+                            columns={logColumns}
+                            data={logs}
+                            loading={logsLoading}
+                            emptyMessage="No warm-up emails sent or received yet for this account."
+                        />
+                    </div>
                 )}
+            </Modal>
+
+            <ConfirmDialog
+                open={Boolean(confirmDeleteAcc)}
+                title="Delete Email Account"
+                message={`Are you sure you want to delete "${confirmDeleteAcc?.email || ""}"? This action cannot be undone.`}
+                confirmLabel="Delete"
+                loading={deleteMutation.isPending}
+                onConfirm={handleConfirmDelete}
+                onCancel={() => setConfirmDeleteAcc(null)}
+            />
         </div>
     );
 }

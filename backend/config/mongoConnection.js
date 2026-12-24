@@ -7,6 +7,7 @@ const mongoConnection=async()=>{
     }
     catch(error){
         console.log('error whicle mongo db connection',error)
+        throw error;
     }
 }
 

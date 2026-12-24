@@ -7,7 +7,9 @@ import {
     updateCampaign,
     launchCampaign,
     updateCampaignStatus,
-    deleteCampaign
+    deleteCampaign,
+    copyCampaign,
+    addMoreLeads
 } from "../controllers/campaignController.js";
 import { authenticate } from "../middleware/authMiddleware.js";
 import { validate, validateQuery, validateParams } from "../middleware/validationMiddleware.js";
@@ -94,7 +96,19 @@ const updateCampaignSchema = z.object({
 });
 
 const statusSchema = z.object({
-    status: z.enum(["running", "paused", "stopped"])
+    status: z.enum(["draft", "running", "paused", "stopped"])
+});
+
+const addMoreLeadsSchema = z.object({
+    leadIds: z.array(objectIdString).min(1, "Select at least 1 lead"),
+    manualDistribution: z
+        .array(
+            z.object({
+                accountId: objectIdString,
+                leadCount: z.number().int().min(0)
+            })
+        )
+        .optional()
 });
 
 const listQuerySchema = z.object({
@@ -121,6 +135,8 @@ router.get("/:id", validateParams(idParamSchema), getCampaignById);
 router.post("/", validate(createCampaignSchema), createCampaign);
 router.patch("/:id", validateParams(idParamSchema), validate(updateCampaignSchema), updateCampaign);
 router.post("/:id/launch", validateParams(idParamSchema), launchCampaign);
+router.post("/:id/copy", validateParams(idParamSchema), copyCampaign);
+router.post("/:id/leads", validateParams(idParamSchema), validate(addMoreLeadsSchema), addMoreLeads);
 router.patch("/:id/status", validateParams(idParamSchema), validate(statusSchema), updateCampaignStatus);
 router.delete("/:id", validateParams(idParamSchema), deleteCampaign);
 

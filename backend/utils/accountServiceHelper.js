@@ -140,26 +140,41 @@ export const verifyAndBulkImport = async ({
     const uniqueRows = [];
     const skipped = [];
 
+    const resolveUniqueName = (baseName) => {
+        if (!usedNames.has(baseName.toLowerCase())) {
+            return baseName;
+        }
+        let suffix = 1;
+        let candidate = `${baseName} ${suffix}`;
+        while (usedNames.has(candidate.toLowerCase())) {
+            suffix += 1;
+            candidate = `${baseName} ${suffix}`;
+        }
+        return candidate;
+    };
+
     for (const row of accounts) {
         const cleanName = row.name.trim();
         const cleanEmail = row.email.trim().toLowerCase();
 
-        if (usedEmails.has(cleanEmail) || usedNames.has(cleanName.toLowerCase())) {
+        if (usedEmails.has(cleanEmail)) {
             skipped.push({
                 name: cleanName,
                 email: cleanEmail,
                 status: "duplicate",
                 retried: false,
-                reason: "Name or email already exists"
+                reason: "Email already exists"
             });
             continue;
         }
 
+        const uniqueName = resolveUniqueName(cleanName);
+
         usedEmails.add(cleanEmail);
-        usedNames.add(cleanName.toLowerCase());
+        usedNames.add(uniqueName.toLowerCase());
 
         uniqueRows.push({
-            name: cleanName,
+            name: uniqueName,
             email: cleanEmail,
             appPassword: row.appPassword,
             category: row.category

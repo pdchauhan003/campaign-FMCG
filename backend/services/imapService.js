@@ -17,6 +17,23 @@ const SENDER_REPLY_BACK_BODIES = [
     "Got it, appreciate the quick response."
 ];
 
+const buildMessageIdVariants = (msgId = "") => {
+    const clean = String(msgId).trim();
+    if (!clean) return [];
+    const bare = clean.replace(/^<|>$/g, "");
+    return Array.from(new Set([clean, bare, `<${bare}>`]));
+};
+
+const findWarmupLogByMessageId = (msgId, statusFilter) => {
+    const variants = buildMessageIdVariants(msgId);
+    if (variants.length === 0) return null;
+    return EmailLog.findOne({
+        messageId: { $in: variants },
+        type: "warmup",
+        ...(statusFilter ? { status: statusFilter } : {})
+    });
+};
+
 const sendReplyEmail = async (mailbox, originalFrom, originalSubject, originalMessageId, isPool) => {
     if (!mailbox.smtpConfig?.host) return null;
     const appPassword = decryptSecret(mailbox.appPasswordEncrypted);
@@ -71,6 +88,9 @@ const inspectMailbox = async (mailbox, mailboxType) => {
         port: mailbox.imapConfig.port || 993,
         secure: mailbox.imapConfig.secure !== false,
         auth: { user: mailbox.email, pass: appPassword },
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
         logger: false
     });
 
@@ -93,7 +113,7 @@ const inspectMailbox = async (mailbox, mailboxType) => {
                     const msgId = msg.envelope?.messageId;
                     if (!msgId) continue;
 
-                    const log = await EmailLog.findOne({ messageId: msgId, type: "warmup" });
+                    const log = await findWarmupLogByMessageId(msgId);
                     if (!log) continue;
 
                     await client.messageMove(msg.uid, "INBOX", { uid: true });
@@ -120,17 +140,14 @@ const inspectMailbox = async (mailbox, mailboxType) => {
         //    - Pool receiving from Pool (depth 0) -> Pool replies to Pool (depth 1)
         const inboxLock = await client.getMailboxLock("INBOX");
         try {
-            const unseenUids = await client.search({ seen: false }, { uid: true });
-            if (unseenUids.length > 0) {
-                for await (const msg of client.fetch(unseenUids.slice(-20), { envelope: true, uid: true })) {
+            const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+            const recentUids = await client.search({ since: twoDaysAgo }, { uid: true });
+            if (recentUids.length > 0) {
+                for await (const msg of client.fetch(recentUids.slice(-30), { envelope: true, uid: true })) {
                     const msgId = msg.envelope?.messageId;
                     if (!msgId) continue;
 
-                    const log = await EmailLog.findOne({
-                        messageId: msgId,
-                        type: "warmup",
-                        status: { $in: ["sent", "delivered"] }
-                    });
+                    const log = await findWarmupLogByMessageId(msgId, { $in: ["sent", "delivered"] });
                     if (!log) continue;
 
                     await client.messageFlagsAdd(msg.uid, ["\\Seen", "\\Flagged"], { uid: true });
@@ -208,12 +225,26 @@ const inspectMailbox = async (mailbox, mailboxType) => {
         // Ignore transient IMAP connection failures for individual mailboxes
     } finally {
         try {
-            await client.logout();
+            await Promise.race([
+                client.logout(),
+                new Promise((resolve) => setTimeout(resolve, 3000))
+            ]);
         } catch {
             // Already closed
         }
+        try {
+            client.close();
+        } catch {
+            // Ignore close errors
+        }
     }
 };
+
+const inspectMailboxWithTimeout = (mailbox, mailboxType, timeoutMs = 25000) =>
+    Promise.race([
+        inspectMailbox(mailbox, mailboxType),
+        new Promise((resolve) => setTimeout(resolve, timeoutMs))
+    ]);
 
 /**
  * Check active Warmup Pool and Sender mailboxes via IMAP.
@@ -224,17 +255,14 @@ export const runImapCheckCycle = async () => {
             .select("+appPasswordEncrypted")
             .limit(15)
             .lean(),
-        EmailAccount.find({ activity: "active", isVerified: true })
+        EmailAccount.find({ activity: { $in: ["active", "completed"] }, isVerified: true })
             .select("+appPasswordEncrypted")
             .limit(15)
             .lean()
     ]);
 
-    for (const poolBox of poolBoxes) {
-        await inspectMailbox(poolBox, "pool");
-    }
-
-    for (const senderBox of senderBoxes) {
-        await inspectMailbox(senderBox, "sender");
-    }
+    await Promise.allSettled(poolBoxes.map((poolBox) => inspectMailboxWithTimeout(poolBox, "pool")));
+    await Promise.allSettled(
+        senderBoxes.map((senderBox) => inspectMailboxWithTimeout(senderBox, "sender"))
+    );
 };

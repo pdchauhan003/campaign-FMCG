@@ -7,6 +7,8 @@ import { useAuth } from "@/context/authprovider";
 import { useTheme } from "@/context/themeprovider";
 import { useUiStore } from "@/store/useUiStore";
 import { AppShellSkeleton } from "@/components/common/skeletons";
+import Tooltip from "@/components/common/tooltip";
+import NavbarSearch from "@/components/common/navbarsearch";
 
 const MenuIcon = ({ name, active }) => {
     const cls = `w-5 h-5 shrink-0 transition-transform duration-200 group-hover:scale-110 ${
@@ -169,26 +171,33 @@ export default function AppShell({ children, requireAdmin = false }) {
                                 <span className="text-sm font-semibold text-slate-900 tracking-tight truncate">
                                     Campaign App
                                 </span>
-                                <button
-                                    type="button"
-                                    onClick={() => toggleSidebar(false)}
-                                    aria-label="Close sidebar"
-                                    className="px-2.5 py-1 text-xs border border-slate-200 rounded-full bg-slate-50 text-slate-700 hover:bg-slate-100 active:scale-95 transition-all cursor-pointer"
-                                >
-                                    ✕ Close
-                                </button>
+                                <Tooltip content="Collapse sidebar" side="bottom">
+                                    <button
+                                        type="button"
+                                        onClick={() => toggleSidebar(false)}
+                                        aria-label="Close sidebar"
+                                        className="p-1.5 border border-slate-200 rounded-full bg-slate-50 text-slate-700 hover:bg-slate-100 active:scale-95 transition-all cursor-pointer"
+                                    >
+                                        <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                            <path d="M18 6L6 18" />
+                                            <path d="M6 6l12 12" />
+                                        </svg>
+                                    </button>
+                                </Tooltip>
                             </>
                         ) : (
-                            <button
-                                type="button"
-                                onClick={() => toggleSidebar(true)}
-                                aria-label="Open sidebar"
-                                className="mx-auto p-2 border border-slate-200 rounded-full bg-slate-50 hover:bg-slate-100 active:scale-95 transition-all cursor-pointer"
-                            >
-                                <span className="block w-4 h-0.5 bg-slate-700 mb-1" />
-                                <span className="block w-4 h-0.5 bg-slate-700 mb-1" />
-                                <span className="block w-4 h-0.5 bg-slate-700" />
-                            </button>
+                            <Tooltip content="Expand sidebar" side="right" className="mx-auto inline-flex">
+                                <button
+                                    type="button"
+                                    onClick={() => toggleSidebar(true)}
+                                    aria-label="Open sidebar"
+                                    className="p-2 border border-slate-200 rounded-full bg-slate-50 hover:bg-slate-100 active:scale-95 transition-all cursor-pointer"
+                                >
+                                    <span className="block w-4 h-0.5 bg-slate-700 mb-1" />
+                                    <span className="block w-4 h-0.5 bg-slate-700 mb-1" />
+                                    <span className="block w-4 h-0.5 bg-slate-700" />
+                                </button>
+                            </Tooltip>
                         )}
                     </div>
 
@@ -211,24 +220,30 @@ export default function AppShell({ children, requireAdmin = false }) {
                             {visibleMenu.map((item, idx) => {
                                 const isActive = idx === activeIndex;
                                 return (
-                                    <Link
+                                    <Tooltip
                                         key={item.href}
-                                        href={item.href}
-                                        title={!sidebarOpen ? item.label : undefined}
-                                        onClick={(e) => handleNavClick(e, item.href)}
-                                        className={`group relative z-10 h-10 rounded-full flex items-center text-sm font-medium transition-all duration-200 ${
-                                            sidebarOpen ? "px-3.5 gap-3" : "justify-center px-0"
-                                        } ${
-                                            isActive
-                                                ? "text-[#F1F3FA] dark:text-[#050505] font-semibold"
-                                                : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
-                                        }`}
+                                        content={item.label}
+                                        side="right"
+                                        disabled={sidebarOpen}
+                                        className="block w-full"
                                     >
-                                        <MenuIcon name={item.icon} active={isActive} />
-                                        {sidebarOpen && (
-                                            <span className="truncate">{item.label}</span>
-                                        )}
-                                    </Link>
+                                        <Link
+                                            href={item.href}
+                                            onClick={(e) => handleNavClick(e, item.href)}
+                                            className={`group relative z-10 h-10 w-full rounded-full flex items-center text-sm font-medium transition-all duration-200 ${
+                                                sidebarOpen ? "px-3.5 gap-3" : "justify-center px-0"
+                                            } ${
+                                                isActive
+                                                    ? "text-[#F1F3FA] dark:text-[#050505] font-semibold"
+                                                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
+                                            }`}
+                                        >
+                                            <MenuIcon name={item.icon} active={isActive} />
+                                            {sidebarOpen && (
+                                                <span className="truncate">{item.label}</span>
+                                            )}
+                                        </Link>
+                                    </Tooltip>
                                 );
                             })}
                         </div>
@@ -242,12 +257,15 @@ export default function AppShell({ children, requireAdmin = false }) {
                             <p className="capitalize mt-0.5">Role: {user.role}</p>
                         </>
                     ) : (
-                        <div
-                            title={`${user.name} (${user.role})`}
-                            className="w-8 h-8 mx-auto rounded-full bg-[#2C2C2E] text-[#F1F3FA] dark:bg-[#F1F3FA] dark:text-[#050505] font-semibold flex items-center justify-center uppercase"
+                        <Tooltip
+                            content={`${user.name} (${user.role})`}
+                            side="right"
+                            className="flex justify-center"
                         >
-                            {user.name?.[0] || "U"}
-                        </div>
+                            <div className="w-8 h-8 rounded-full bg-[#2C2C2E] text-[#F1F3FA] dark:bg-[#F1F3FA] dark:text-[#050505] font-semibold flex items-center justify-center uppercase">
+                                {user.name?.[0] || "U"}
+                            </div>
+                        </Tooltip>
                     )}
                 </div>
             </aside>
@@ -269,27 +287,38 @@ export default function AppShell({ children, requireAdmin = false }) {
                                 <span className="block w-4 h-0.5 bg-slate-700" />
                             </button>
                         )}
-                        <span className="text-sm font-semibold text-slate-900 truncate">
+                        <span className="text-sm font-semibold text-slate-900 truncate hidden sm:inline">
                             Campaign Salesforce
                         </span>
                     </div>
 
-                    <div className="flex items-center gap-2.5 sm:gap-3.5">
-                        <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-slate-600">
-                            <span
-                                className={`w-2 h-2 rounded-full ${
-                                    socketConnected ? "bg-[#C4BC38]" : "bg-slate-300"
-                                }`}
-                            />
-                            {socketConnected ? "Live" : "Offline"}
-                        </span>
-                        <button
-                            type="button"
-                            onClick={toggleTheme}
-                            aria-label="Toggle dark or light mode"
-                            title={theme === "dark" ? "Switch to White Mode" : "Switch to Dark Mode"}
-                            className="p-2 rounded-full border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 active:scale-95 transition-all cursor-pointer"
+                    <NavbarSearch isAdmin={user?.role === "admin"} />
+
+                    <div className="flex items-center gap-2.5 sm:gap-3.5 shrink-0">
+                        <Tooltip
+                            content={socketConnected ? "Real-time updates connected" : "Real-time updates offline"}
+                            side="bottom"
+                            className="hidden sm:inline-flex"
                         >
+                            <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-default">
+                                <span
+                                    className={`w-2 h-2 rounded-full ${
+                                        socketConnected ? "bg-[#C4BC38]" : "bg-slate-300"
+                                    }`}
+                                />
+                                {socketConnected ? "Live" : "Offline"}
+                            </span>
+                        </Tooltip>
+                        <Tooltip
+                            content={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+                            side="bottom"
+                        >
+                            <button
+                                type="button"
+                                onClick={toggleTheme}
+                                aria-label="Toggle dark or light mode"
+                                className="p-2 rounded-full border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 active:scale-95 transition-all cursor-pointer"
+                            >
                             {theme === "dark" ? (
                                 <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                                     <circle cx="12" cy="12" r="4" />
@@ -300,7 +329,8 @@ export default function AppShell({ children, requireAdmin = false }) {
                                     <path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z" />
                                 </svg>
                             )}
-                        </button>
+                            </button>
+                        </Tooltip>
                         <button
                             type="button"
                             onClick={logout}

@@ -6,9 +6,12 @@ import { useToast } from "@/context/toastprovider";
 import { useAccounts } from "@/queries/useAccounts";
 import { useCampaign, useUpdateCampaign } from "@/queries/useCampaigns";
 import { useCampaignDraftStore } from "@/store/useCampaignDraftStore";
+import { isFieldEditable } from "@/utils/campaignPermissions";
 import CampaignStepper from "@/components/campaigncomponents/campaignstepper";
 import useDebounce from "@/hooks/useDebounce";
 import DataTable from "@/components/common/datatable";
+import SearchInput from "@/components/common/searchinput";
+import Tooltip from "@/components/common/tooltip";
 
 export default function CampaignAccountStep() {
     const router = useRouter();
@@ -19,6 +22,7 @@ export default function CampaignAccountStep() {
     const selectedIds = useCampaignDraftStore((state) => state.selectedAccountIds);
     const syncDraftFromCampaign = useCampaignDraftStore((state) => state.syncDraftFromCampaign);
     const toggleDraftAccountId = useCampaignDraftStore((state) => state.toggleDraftAccountId);
+    const setSelectedAccountIds = useCampaignDraftStore((state) => state.setSelectedAccountIds);
     const [search, setSearch] = useState("");
     const debouncedSearch = useDebounce(search.trim(), 450);
     const [page, setPage] = useState(1);
@@ -59,9 +63,24 @@ export default function CampaignAccountStep() {
         [toggleDraftAccountId]
     );
 
+    const canEditAccounts = isFieldEditable(campaign?.status, "accounts");
+    const totalLeads = campaign?.leadIds?.length || campaign?.recipientCount || 0;
+
     const saveAndNavigate = useCallback(
         async (targetPath) => {
             if (!campaignId) return;
+            if (!canEditAccounts) {
+                router.push(`${targetPath}?id=${campaignId}`);
+                return;
+            }
+            if (selectedIds.length === 0) {
+                showToast("Please select at least 1 sender account", "error");
+                return;
+            }
+            if (totalLeads > 0 && selectedIds.length > totalLeads) {
+                showToast("Cannot select more accounts than leads", "error");
+                return;
+            }
             try {
                 await updateCampaignMutation.mutateAsync({
                     accountIds: selectedIds,
@@ -72,7 +91,7 @@ export default function CampaignAccountStep() {
                 showToast(err.response?.data?.message || "Failed to save selected accounts", "error");
             }
         },
-        [campaignId, selectedIds, updateCampaignMutation, router, showToast]
+        [campaignId, canEditAccounts, selectedIds, totalLeads, updateCampaignMutation, router, showToast]
     );
 
     const columns = useMemo(
@@ -92,7 +111,13 @@ export default function CampaignAccountStep() {
                 key: "healthScore",
                 label: "Health",
                 render: (acc) => (
-                    <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700">
+                    <span
+                        className={`px-2 py-0.5 rounded-full text-xs font-medium ${
+                            (acc.healthScore ?? 0) > 70
+                                ? "bg-blue-50 text-blue-700"
+                                : "bg-amber-50 text-amber-700"
+                        }`}
+                    >
                         {acc.healthScore ?? 0}%
                     </span>
                 )
@@ -116,23 +141,39 @@ export default function CampaignAccountStep() {
                 cellClassName: "text-right",
                 render: (acc) => {
                     const isSelected = selectedIdSet.has(acc._id);
+                    const lowHealth = (acc.healthScore ?? 0) <= 70;
+                    const limitReached = !isSelected && totalLeads > 0 && selectedIds.length >= totalLeads;
+                    const disabled = !canEditAccounts || lowHealth || limitReached;
+                    const reason = !canEditAccounts
+                        ? "Locked for non-draft campaigns"
+                        : lowHealth
+                          ? "Health is less than 70%"
+                          : limitReached
+                            ? "Cannot select more accounts than leads"
+                            : "";
+
                     return (
-                        <button
-                            type="button"
-                            onClick={() => toggleAccount(acc._id)}
-                            className={`px-3 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-                                isSelected
-                                    ? "bg-blue-600 text-white"
-                                    : "border border-slate-300 text-slate-700 hover:bg-slate-100"
-                            }`}
-                        >
-                            {isSelected ? "Selected ✓" : "Use"}
-                        </button>
+                        <Tooltip content={reason} side="left" disabled={!disabled}>
+                            <button
+                                type="button"
+                                disabled={disabled}
+                                onClick={() => toggleAccount(acc._id)}
+                                className={`px-3 py-1 rounded-lg text-xs font-medium transition-all ${
+                                    disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer"
+                                } ${
+                                    isSelected
+                                        ? "bg-blue-600 text-white"
+                                        : "border border-slate-300 text-slate-700 hover:bg-slate-100"
+                                }`}
+                            >
+                                {isSelected ? "Selected ✓" : "Use"}
+                            </button>
+                        </Tooltip>
                     );
                 }
             }
         ],
-        [selectedIdSet, toggleAccount]
+        [selectedIdSet, toggleAccount, canEditAccounts, totalLeads, selectedIds.length]
     );
 
     return (
@@ -150,33 +191,38 @@ export default function CampaignAccountStep() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                    <input
-                        type="text"
+                    <SearchInput
                         value={search}
-                        onChange={(e) => {
-                            setSearch(e.target.value);
+                        onChange={(val) => {
+                            setSearch(val);
                             setPage(1);
                         }}
                         placeholder="Search accounts by name or email..."
-                        className="border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-white text-slate-900"
+                        className="w-full sm:w-56"
                     />
                     <button
                         type="button"
-                        onClick={() => setSelectedIds([])}
-                        className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        disabled={!canEditAccounts}
+                        onClick={() => setSelectedAccountIds([])}
+                        className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
                     >
                         Clear Selection
                     </button>
                     <button
                         type="button"
-                        onClick={() =>
-                            setSelectedIds((prev) =>
-                                Array.from(new Set([...prev, ...accounts.map((a) => a._id)]))
-                            )
-                        }
-                        className="px-3 py-1.5 text-xs font-medium bg-blue-50 text-blue-700 rounded-lg hover:bg-blue-100 cursor-pointer"
+                        disabled={!canEditAccounts}
+                        onClick={() => {
+                            const eligible = accounts
+                                .filter((a) => (a.healthScore ?? 0) > 70)
+                                .map((a) => a._id);
+                            const merged = Array.from(new Set([...selectedIds, ...eligible]));
+                            setSelectedAccountIds(
+                                totalLeads > 0 ? merged.slice(0, totalLeads) : merged
+                            );
+                        }}
+                        className="px-3 py-1.5 text-xs font-medium bg-blue-50 text-blue-700 rounded-lg hover:bg-blue-100 disabled:opacity-50 cursor-pointer"
                     >
-                        Select All
+                        Select Eligible
                     </button>
                 </div>
             </div>

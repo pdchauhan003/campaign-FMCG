@@ -206,17 +206,96 @@ export const updateCampaignStatus = asyncHandler(async (req, res) => {
 });
 
 /**
- * DELETE /api/campaigns/:id
+ * POST /api/campaigns/:id/copy
  */
-export const deleteCampaign = asyncHandler(async (req, res) => {
-    const deleted = await Campaign.findOneAndDelete({
+export const copyCampaign = asyncHandler(async (req, res) => {
+    const source = await Campaign.findOne({
+        _id: req.params.id,
+        userId: req.user._id
+    }).lean();
+
+    if (!source) {
+        throw new ApiError(404, "Campaign not found");
+    }
+
+    const copiedName = `${source.name} (Copy)`.slice(0, 100);
+    const copied = await Campaign.create({
+        userId: req.user._id,
+        name: copiedName,
+        description: source.description || "",
+        category: source.category,
+        tags: source.tags || [],
+        status: "draft",
+        currentStep: 1,
+        campaignType: source.campaignType || "single",
+        stopOnReply: source.stopOnReply !== false,
+        initialEmail: source.initialEmail,
+        followUpTemplates: source.followUpTemplates || [],
+        leadIds: source.leadIds || [],
+        accountIds: source.accountIds || [],
+        recipientCount: source.leadIds?.length || 0,
+        distributionMode: source.distributionMode || "round_robin",
+        manualDistribution: source.manualDistribution || [],
+        schedule: source.schedule || {}
+    });
+
+    return sendSuccess(res, 201, "Campaign copied as draft", { campaign: copied });
+});
+
+/**
+ * POST /api/campaigns/:id/leads
+ * Append additional leads to scheduled, running, paused, or draft campaigns.
+ */
+export const addMoreLeads = asyncHandler(async (req, res) => {
+    const campaign = await Campaign.findOne({
         _id: req.params.id,
         userId: req.user._id
     });
 
-    if (!deleted) {
+    if (!campaign) {
         throw new ApiError(404, "Campaign not found");
     }
 
+    if (!["draft", "scheduled", "running", "paused"].includes(campaign.status)) {
+        throw new ApiError(409, `Cannot add leads to a ${campaign.status} campaign`);
+    }
+
+    const existingSet = new Set((campaign.leadIds || []).map((id) => String(id)));
+    const newIds = (req.body.leadIds || []).filter((id) => !existingSet.has(String(id)));
+    const mergedLeadIds = [...(campaign.leadIds || []), ...newIds];
+
+    campaign.leadIds = mergedLeadIds;
+    campaign.recipientCount = mergedLeadIds.length;
+    campaign.stats.totalLeads = mergedLeadIds.length;
+
+    if (Array.isArray(req.body.manualDistribution)) {
+        campaign.manualDistribution = req.body.manualDistribution;
+    }
+
+    await campaign.save();
+    return sendSuccess(res, 200, `Added ${newIds.length} new lead(s)`, {
+        campaign,
+        addedCount: newIds.length
+    });
+});
+
+/**
+ * DELETE /api/campaigns/:id
+ */
+export const deleteCampaign = asyncHandler(async (req, res) => {
+    const campaign = await Campaign.findOne({
+        _id: req.params.id,
+        userId: req.user._id
+    });
+
+    if (!campaign) {
+        throw new ApiError(404, "Campaign not found");
+    }
+
+    if (!["draft", "stopped"].includes(campaign.status)) {
+        throw new ApiError(409, "Only draft or stopped campaigns can be deleted");
+    }
+
+    await campaign.deleteOne();
     return sendSuccess(res, 200, "Campaign deleted");
 });
