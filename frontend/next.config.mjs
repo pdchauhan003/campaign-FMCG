@@ -1,6 +1,15 @@
+const rawApiUrl =
+  process.env.BACKEND_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:5010/api";
+
+const cleanApiUrl = rawApiUrl.replace(/\/+$/, "");
+const backendApiBase = cleanApiUrl.endsWith("/api")
+  ? cleanApiUrl
+  : `${cleanApiUrl}/api`;
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  /* config options here */
   experimental: {
     agentFeedback: true,
   },
@@ -14,6 +23,14 @@ const nextConfig = {
         as: "*.css",
       },
     },
+  },
+  async rewrites() {
+    return [
+      {
+        source: "/api/:path*",
+        destination: `${backendApiBase}/:path*`,
+      },
+    ];
   },
 };
 

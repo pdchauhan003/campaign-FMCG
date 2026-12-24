@@ -1,7 +1,10 @@
 import axios from "axios";
 import { captureAppError } from "@/lib/sentry";
 
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5010/api";
+const BASE_URL =
+    typeof window !== "undefined"
+        ? "/api"
+        : process.env.NEXT_PUBLIC_API_URL || "http://localhost:5010/api";
 
 const api = axios.create({
     baseURL: BASE_URL,
