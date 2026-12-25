@@ -25,6 +25,42 @@ const WARMUP_TOPICS = [
     }
 ];
 
+const NETWORK_ERROR_CODES = new Set([
+    "ETIMEDOUT",
+    "ECONNREFUSED",
+    "ECONNRESET",
+    "ECONNABORTED",
+    "ENOTFOUND",
+    "EHOSTUNREACH",
+    "ENETUNREACH",
+    "EAI_AGAIN",
+    "ESOCKET",
+    "EPIPE",
+    "EDNS"
+]);
+
+/**
+ * Returns true for transient network/connectivity errors that should not penalize healthScore.
+ * Genuine SMTP/auth/delivery rejections (e.g., 535, 550, EAUTH) return false so they impact healthScore.
+ */
+const isNetworkConnectionError = (error) => {
+    const code = String(error?.code || "").toUpperCase();
+    const responseCode = Number(error?.responseCode || 0);
+
+    if (responseCode >= 500 || code === "EAUTH") {
+        return false;
+    }
+
+    if (NETWORK_ERROR_CODES.has(code)) {
+        return true;
+    }
+
+    const msg = String(error?.message || "");
+    return /timeout|timed out|connection closed|greeting never received|socket hang up|network|tls handshake|getaddrinfo|temporary failure|ETIMEDOUT|ECONNREFUSED|ECONNRESET|ECONNABORTED|ENOTFOUND|EHOSTUNREACH|ENETUNREACH|ESOCKET|EAI_AGAIN|EPIPE/i.test(
+        msg
+    );
+};
+
 /**
  * Calculate 0-100 health score from DNS authentication and warm-up signals.
  * - DNS (MX + SPF + DMARC): up to 15 pts
@@ -51,7 +87,7 @@ export const calculateHealthScore = (stats = {}, dnsHealth = {}) => {
         Math.min(received * 2, 25) +
         Math.min(replied * 3, 20) +
         Math.min(rescued * 2, 10);
-    const penalty = bounced * 10;
+    const penalty = Math.min(bounced * 5, 30);
 
     return Math.max(0, Math.min(100, positivePoints - penalty));
 };
@@ -66,7 +102,12 @@ export const selectPoolRecipientsForSender = async (maxRecipients = 3) => {
     const poolCandidates = await WarmupPool.find({
         activity: "active",
         isVerified: true,
-        $expr: { $lt: ["$receivedToday", "$dailyLimit"] }
+        $expr: {
+            $lt: [
+                { $ifNull: ["$usage.receivedToday", { $ifNull: ["$receivedToday", 0] }] },
+                { $ifNull: ["$dailyLimits.receiving", { $ifNull: ["$dailyLimit", 30] }] }
+            ]
+        }
     })
         .select("name email category")
         .limit(30)
@@ -90,7 +131,12 @@ export const selectPoolRecipientForPool = async (poolSenderId) => {
         _id: { $ne: poolSenderId },
         activity: "active",
         isVerified: true,
-        $expr: { $lt: ["$receivedToday", "$dailyLimit"] }
+        $expr: {
+            $lt: [
+                { $ifNull: ["$usage.receivedToday", { $ifNull: ["$receivedToday", 0] }] },
+                { $ifNull: ["$dailyLimits.receiving", { $ifNull: ["$dailyLimit", 30] }] }
+            ]
+        }
     })
         .select("name email category")
         .limit(30)
@@ -156,20 +202,39 @@ export const runWarmupCycle = async () => {
 
     await Promise.all([
         EmailAccount.updateMany(
-            { sentToday: { $gt: 0 }, updatedAt: { $lt: startOfToday } },
-            { $set: { sentToday: 0 } }
+            {
+                $or: [{ sentToday: { $gt: 0 } }, { "usage.sentToday": { $gt: 0 } }, { "usage.receivedToday": { $gt: 0 } }],
+                updatedAt: { $lt: startOfToday }
+            },
+            { $set: { sentToday: 0, "usage.sentToday": 0, "usage.receivedToday": 0 } }
         ),
         WarmupPool.updateMany(
-            { $or: [{ sentToday: { $gt: 0 } }, { receivedToday: { $gt: 0 } }], updatedAt: { $lt: startOfToday } },
-            { $set: { sentToday: 0, receivedToday: 0 } }
+            {
+                $or: [
+                    { sentToday: { $gt: 0 } },
+                    { receivedToday: { $gt: 0 } },
+                    { "usage.sentToday": { $gt: 0 } },
+                    { "usage.receivedToday": { $gt: 0 } }
+                ],
+                updatedAt: { $lt: startOfToday }
+            },
+            { $set: { sentToday: 0, receivedToday: 0, "usage.sentToday": 0, "usage.receivedToday": 0 } }
         )
     ]);
 
     // 1. Sender -> Pool (continue warming even after 100% unless manually paused)
+    // Enforce strict 20-minute (19m) per-account cooldown so restarts/retries never burst
+    const cooldownCutoff = new Date(Date.now() - 19 * 60 * 1000);
     const activeSenders = await EmailAccount.find({
         activity: { $in: ["active", "completed"] },
         isVerified: true,
-        $expr: { $lt: ["$sentToday", "$dailyLimit"] }
+        $expr: {
+            $lt: [
+                { $ifNull: ["$usage.sentToday", { $ifNull: ["$sentToday", 0] }] },
+                { $ifNull: ["$dailyLimits.sending", { $ifNull: ["$dailyLimit", 20] }] }
+            ]
+        },
+        $or: [{ lastCheckedAt: null }, { lastCheckedAt: { $lte: cooldownCutoff } }]
     })
         .select("+appPasswordEncrypted")
         .limit(20);
@@ -193,8 +258,20 @@ export const runWarmupCycle = async () => {
         if (!recipient) continue;
 
         const reserved = await EmailAccount.findOneAndUpdate(
-            { _id: sender._id, sentToday: { $lt: sender.dailyLimit } },
-            { $inc: { sentToday: 1, "warmupStats.sentCount": 1 } },
+            {
+                _id: sender._id,
+                $expr: {
+                    $lt: [
+                        { $ifNull: ["$usage.sentToday", { $ifNull: ["$sentToday", 0] }] },
+                        { $ifNull: ["$dailyLimits.sending", { $ifNull: ["$dailyLimit", 20] }] }
+                    ]
+                },
+                $or: [{ lastCheckedAt: null }, { lastCheckedAt: { $lte: cooldownCutoff } }]
+            },
+            {
+                $inc: { sentToday: 1, "usage.sentToday": 1, "warmupStats.sentCount": 1 },
+                $set: { lastCheckedAt: new Date() }
+            },
             { new: true }
         );
         if (!reserved) continue;
@@ -221,17 +298,49 @@ export const runWarmupCycle = async () => {
 
             await WarmupPool.updateOne(
                 { _id: recipient._id },
-                { $inc: { receivedToday: 1 } }
+                { $inc: { receivedToday: 1, "usage.receivedToday": 1 } }
             );
+
+            // Gradually recover from past bounce penalties on successful sends
+            if ((reserved.warmupStats?.bouncedCount || 0) > 0) {
+                reserved.warmupStats.bouncedCount = Math.max(
+                    0,
+                    reserved.warmupStats.bouncedCount - 1
+                );
+            }
 
             reserved.healthScore = calculateHealthScore(reserved.warmupStats, reserved.dnsHealth);
             await reserved.save();
             emitHealthUpdate(reserved);
         } catch (error) {
-            await EmailAccount.updateOne(
-                { _id: sender._id },
-                { $inc: { "warmupStats.bouncedCount": 1 } }
-            );
+            const isNetworkError = isNetworkConnectionError(error);
+            const updated = await EmailAccount.findById(sender._id);
+
+            if (updated) {
+                updated.warmupStats = updated.warmupStats || {};
+                updated.warmupStats.sentCount = Math.max(
+                    0,
+                    (updated.warmupStats.sentCount || 0) - 1
+                );
+
+                if (isNetworkError) {
+                    updated.sentToday = Math.max(0, (updated.sentToday || 0) - 1);
+                    updated.usage = updated.usage || {};
+                    updated.usage.sentToday = Math.max(0, (updated.usage.sentToday || 0) - 1);
+                } else {
+                    updated.warmupStats.bouncedCount =
+                        (updated.warmupStats.bouncedCount || 0) + 1;
+                    updated.healthScore = calculateHealthScore(
+                        updated.warmupStats,
+                        updated.dnsHealth
+                    );
+                }
+
+                await updated.save();
+                if (!isNetworkError) {
+                    emitHealthUpdate(updated);
+                }
+            }
 
             await EmailLog.create({
                 userId: sender.userId,
@@ -253,7 +362,12 @@ export const runWarmupCycle = async () => {
     const activePoolSenders = await WarmupPool.find({
         activity: "active",
         isVerified: true,
-        $expr: { $lt: ["$sentToday", "$dailyLimit"] }
+        $expr: {
+            $lt: [
+                { $ifNull: ["$usage.sentToday", { $ifNull: ["$sentToday", 0] }] },
+                { $ifNull: ["$dailyLimits.sending", { $ifNull: ["$dailyLimit", 20] }] }
+            ]
+        }
     })
         .select("+appPasswordEncrypted")
         .limit(10);
@@ -263,8 +377,16 @@ export const runWarmupCycle = async () => {
         if (!poolRecipient) continue;
 
         const reservedPool = await WarmupPool.findOneAndUpdate(
-            { _id: poolSender._id, sentToday: { $lt: poolSender.dailyLimit } },
-            { $inc: { sentToday: 1 } },
+            {
+                _id: poolSender._id,
+                $expr: {
+                    $lt: [
+                        { $ifNull: ["$usage.sentToday", { $ifNull: ["$sentToday", 0] }] },
+                        { $ifNull: ["$dailyLimits.sending", { $ifNull: ["$dailyLimit", 20] }] }
+                    ]
+                }
+            },
+            { $inc: { sentToday: 1, "usage.sentToday": 1 } },
             { new: true }
         );
         if (!reservedPool) continue;
@@ -290,7 +412,7 @@ export const runWarmupCycle = async () => {
 
             await WarmupPool.updateOne(
                 { _id: poolRecipient._id },
-                { $inc: { receivedToday: 1 } }
+                { $inc: { receivedToday: 1, "usage.receivedToday": 1 } }
             );
         } catch (error) {
             await EmailLog.create({

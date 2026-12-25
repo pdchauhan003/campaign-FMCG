@@ -1,6 +1,7 @@
 import express from "express";
 import helmet from "helmet";
 import cors from "cors";
+import compression from "compression";
 import cookieParser from "cookie-parser";
 import authRoutes from "./routes/authRoutes.js";
 import warmupPoolRoutes from "./routes/warmupPoolRoutes.js";
@@ -22,6 +23,7 @@ const allowedOrigins = process.env.CLIENT_URL
     : ["http://localhost:3000", "http://localhost:3001"];
 
 app.use(helmet());
+app.use(compression());
 app.use(
     cors({
         origin: allowedOrigins,

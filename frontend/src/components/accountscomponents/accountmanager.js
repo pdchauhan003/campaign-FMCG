@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { useAuth } from "@/context/authprovider";
 import { useToast } from "@/context/toastprovider";
 import { queryKeys } from "@/queries/queryKeys";
@@ -21,6 +22,8 @@ import ActionMenu from "@/components/common/actionmenu";
 import SearchInput from "@/components/common/searchinput";
 import ConfirmDialog from "@/components/common/confirmdialog";
 import Modal from "@/components/common/modal";
+import Tooltip from "@/components/common/tooltip";
+import { SkeletonBlock } from "@/components/common/skeletons";
 
 const DEFAULT_ACCOUNT_FILTERS = { search: "", category: "all", page: 1, limit: 10 };
 
@@ -56,7 +59,10 @@ function AccountManager({ title, apiBase, routeBase }) {
 
     const [detailAccount, setDetailAccount] = useState(null);
     const [isClosingModal, setIsClosingModal] = useState(false);
+    const [logFilter, setLogFilter] = useState("all");
     const [confirmDeleteAcc, setConfirmDeleteAcc] = useState(null);
+    const modalBodyRef = useRef(null);
+    const loadMoreLogsRef = useRef(null);
 
     const closeModal = useCallback(() => {
         setIsClosingModal(true);
@@ -88,11 +94,40 @@ function AccountManager({ title, apiBase, routeBase }) {
     }, [isError, error, showToast]);
 
     const {
-        data: logs = [],
+        data: logsData,
         isLoading: logsLoading,
+        isFetchingNextPage: logsFetchingNext,
+        hasNextPage: logsHasMore,
+        fetchNextPage: fetchNextLogsPage,
         isError: logsError,
         error: logsErrObj
-    } = useAccountLogs(apiBase, detailAccount?._id, Boolean(detailAccount));
+    } = useAccountLogs(apiBase, detailAccount?._id, logFilter, Boolean(detailAccount), 10);
+
+    const handleLoadMoreLogs = useCallback(() => {
+        if (logsHasMore && !logsFetchingNext) {
+            fetchNextLogsPage();
+        }
+    }, [logsHasMore, logsFetchingNext, fetchNextLogsPage]);
+
+    useEffect(() => {
+        const el = loadMoreLogsRef.current;
+        if (!detailAccount || !el || !logsHasMore || logsFetchingNext) return;
+
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (entries[0]?.isIntersecting) {
+                    handleLoadMoreLogs();
+                }
+            },
+            {
+                root: modalBodyRef.current || null,
+                rootMargin: "160px"
+            }
+        );
+
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, [detailAccount, logsHasMore, logsFetchingNext, handleLoadMoreLogs]);
 
     useEffect(() => {
         if (logsError) {
@@ -133,6 +168,7 @@ function AccountManager({ title, apiBase, routeBase }) {
 
     const openAccountLogs = useCallback((acc) => {
         setIsClosingModal(false);
+        setLogFilter("all");
         setDetailAccount(acc);
     }, []);
 
@@ -253,41 +289,36 @@ function AccountManager({ title, apiBase, routeBase }) {
         }
     ];
 
-    const logColumns = [
-        {
-            key: "number",
-            label: "#",
-            cellClassName: "text-slate-500",
-            render: (_, i) => i + 1
-        },
-        {
-            key: "direction",
-            label: "Type",
-            cellClassName: "capitalize font-medium"
-        },
-        {
-            key: "counterpartyEmail",
-            label: "Sent / Received Email",
-            render: (log) =>
-                `${log.direction === "sent" ? "To: " : "From: "}${log.counterpartyEmail || "-"}`
-        },
-        {
-            key: "sentAt",
-            label: "Send Time",
-            render: (log) => (log.sentAt ? new Date(log.sentAt).toLocaleString() : "-")
-        },
-        {
-            key: "deliveredAt",
-            label: "Deliver Time",
-            render: (log) =>
-                log.deliveredAt ? new Date(log.deliveredAt).toLocaleString() : "-"
-        },
-        {
-            key: "status",
-            label: "Status",
-            cellClassName: "capitalize"
-        }
-    ];
+    const logs = useMemo(
+        () =>
+            (logsData?.pages || []).flatMap((p) =>
+                (p.logs || []).map((log) => ({
+                    ...log,
+                    sentLabel: log.sentAt ? new Date(log.sentAt).toLocaleString() : "—",
+                    deliveredLabel: log.deliveredAt
+                        ? new Date(log.deliveredAt).toLocaleString()
+                        : "—"
+                }))
+            ),
+        [logsData?.pages]
+    );
+
+    const logVirtualizer = useVirtualizer({
+        count: logs.length,
+        getScrollElement: () => modalBodyRef.current,
+        estimateSize: () => 112,
+        overscan: 6,
+        enabled: Boolean(detailAccount) && logs.length > 0
+    });
+
+    const virtualLogs = logVirtualizer.getVirtualItems();
+
+    const logCounts = logsData?.pages?.[0]?.counts || {
+        all: logs.length,
+        sent: 0,
+        received: 0,
+        failed: 0
+    };
 
     return (
         <div className="space-y-4">
@@ -356,37 +387,189 @@ function AccountManager({ title, apiBase, routeBase }) {
             <Modal
                 open={Boolean(detailAccount)}
                 isClosing={isClosingModal}
-                title={detailAccount ? `${detailAccount.name} — Warm-up Logs` : ""}
+                title={detailAccount ? `${detailAccount.name} — Warm-up Activity` : ""}
                 subtitle={detailAccount?.email}
                 onClose={closeModal}
+                maxWidthClass="max-w-4xl"
+                bodyRef={modalBodyRef}
+                onScrollEnd={handleLoadMoreLogs}
             >
                 {detailAccount && (
-                    <div className="p-5 space-y-4">
-                        <div className="flex flex-wrap gap-3 text-xs text-slate-700">
-                            <span className="px-2.5 py-1 rounded-md bg-slate-100 capitalize">
-                                Category: {detailAccount.category}
-                            </span>
-                            <span className="px-2.5 py-1 rounded-md bg-blue-50 text-blue-700 font-medium">
-                                Health: {detailAccount.healthScore ?? 0} / 100
-                            </span>
-                            <span className="px-2.5 py-1 rounded-md bg-slate-100 capitalize">
-                                Status: {getAccountStatus(detailAccount)}
-                            </span>
-                            {detailAccount.dnsHealth && (
-                                <span className="px-2.5 py-1 rounded-md bg-slate-100">
-                                    DNS: MX {detailAccount.dnsHealth.mx ? "✓" : "✕"} | SPF{" "}
-                                    {detailAccount.dnsHealth.spf ? "✓" : "✕"} | DMARC{" "}
-                                    {detailAccount.dnsHealth.dmarc ? "✓" : "✕"}
+                    <div className="p-5 space-y-5">
+                        {/* Modern Animated Health & DNS Summary Bar */}
+                        <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div className="flex flex-wrap items-center gap-2 text-xs">
+                                    <span className="px-2.5 py-1 rounded-full bg-white border border-slate-200 font-medium text-slate-700 capitalize">
+                                        {detailAccount.category}
+                                    </span>
+                                    <span
+                                        className={`px-2.5 py-1 rounded-full font-medium capitalize ${
+                                            getAccountStatus(detailAccount) === "active"
+                                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                                : "bg-amber-50 text-amber-700 border border-amber-200"
+                                        }`}
+                                    >
+                                        {getAccountStatus(detailAccount)}
+                                    </span>
+                                    {detailAccount.dnsHealth && (
+                                        <span className="px-2.5 py-1 rounded-full bg-white border border-slate-200 text-slate-700">
+                                            MX {detailAccount.dnsHealth.mx ? "✓" : "✕"} · SPF{" "}
+                                            {detailAccount.dnsHealth.spf ? "✓" : "✕"} · DMARC{" "}
+                                            {detailAccount.dnsHealth.dmarc ? "✓" : "✕"}
+                                        </span>
+                                    )}
+                                </div>
+                                <span className="text-sm font-semibold text-blue-600">
+                                    Health: {detailAccount.healthScore ?? 0} / 100
                                 </span>
-                            )}
+                            </div>
+
+                            <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                                <div
+                                    style={{ width: `${Math.min(100, detailAccount.healthScore ?? 0)}%` }}
+                                    className="h-full rounded-full bg-blue-600 transition-all duration-700 ease-out"
+                                />
+                            </div>
                         </div>
 
-                        <DataTable
-                            columns={logColumns}
-                            data={logs}
-                            loading={logsLoading}
-                            emptyMessage="No warm-up emails sent or received yet for this account."
-                        />
+                        {/* Filter Pills */}
+                        <div className="flex flex-wrap items-center gap-2">
+                            {[
+                                { key: "all", label: `All (${logCounts.all})` },
+                                { key: "sent", label: `Sent (${logCounts.sent})` },
+                                { key: "received", label: `Received (${logCounts.received})` },
+                                { key: "failed", label: `Failed (${logCounts.failed})` }
+                            ].map((tab) => (
+                                <button
+                                    key={tab.key}
+                                    type="button"
+                                    onClick={() => setLogFilter(tab.key)}
+                                    className={`px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${
+                                        logFilter === tab.key
+                                            ? "bg-blue-600 text-white shadow-xs"
+                                            : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                                    }`}
+                                >
+                                    {tab.label}
+                                </button>
+                            ))}
+                        </div>
+
+                        {/* Animated Timeline Cards */}
+                        {logsLoading ? (
+                            <div className="space-y-3">
+                                {Array.from({ length: 4 }).map((_, idx) => (
+                                    <div
+                                        key={idx}
+                                        className="border border-slate-200 rounded-xl p-4 space-y-2.5 bg-white"
+                                    >
+                                        <div className="flex justify-between">
+                                            <SkeletonBlock className="h-4 w-56 rounded" />
+                                            <SkeletonBlock className="h-5 w-16 rounded-full" />
+                                        </div>
+                                        <SkeletonBlock className="h-3 w-40 rounded" />
+                                    </div>
+                                ))}
+                            </div>
+                        ) : logs.length === 0 ? (
+                            <div className="bg-slate-50 border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+                                No warm-up activity found for this filter.
+                            </div>
+                        ) : (
+                            <div
+                                style={{ height: `${logVirtualizer.getTotalSize()}px` }}
+                                className="relative w-full"
+                            >
+                                {virtualLogs.map((virtualRow) => {
+                                    const log = logs[virtualRow.index];
+                                    const isFailed =
+                                        log.status === "failed" || log.status === "bounced";
+                                    const isSent = log.direction === "sent";
+                                    return (
+                                        <div
+                                            key={log._id || virtualRow.index}
+                                            data-index={virtualRow.index}
+                                            ref={logVirtualizer.measureElement}
+                                            style={{
+                                                transform: `translateY(${virtualRow.start}px)`
+                                            }}
+                                            className="absolute top-0 left-0 w-full pb-2.5"
+                                        >
+                                            <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5 hover:border-blue-300 transition-colors duration-150">
+                                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                                    <div className="flex items-start gap-3 min-w-0">
+                                                        <span
+                                                            className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-xs font-semibold ${
+                                                                isFailed
+                                                                    ? "bg-red-50 text-red-600"
+                                                                    : isSent
+                                                                      ? "bg-blue-50 text-blue-600"
+                                                                      : "bg-emerald-50 text-emerald-600"
+                                                            }`}
+                                                        >
+                                                            {isSent ? "↗" : "↙"}
+                                                        </span>
+                                                        <div className="min-w-0">
+                                                            <p className="text-sm font-medium text-slate-900 truncate">
+                                                                {isSent ? "To: " : "From: "}
+                                                                {log.counterpartyEmail}
+                                                            </p>
+                                                            {log.subject && (
+                                                                <p className="text-xs text-slate-500 truncate mt-0.5">
+                                                                    {log.subject}
+                                                                </p>
+                                                            )}
+                                                        </div>
+                                                    </div>
+
+                                                    <span
+                                                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium capitalize shrink-0 ${
+                                                            isFailed
+                                                                ? "bg-red-50 text-red-700 border border-red-200"
+                                                                : log.status === "replied"
+                                                                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                                                  : "bg-blue-50 text-blue-700 border border-blue-200"
+                                                        }`}
+                                                    >
+                                                        {log.status}
+                                                    </span>
+                                                </div>
+
+                                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500 pl-11">
+                                                    <span>Sent: {log.sentLabel}</span>
+                                                    <span>Delivered: {log.deliveredLabel}</span>
+                                                </div>
+
+                                                {log.errorMessage && (
+                                                    <div className="ml-11 px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 break-words">
+                                                        <strong>Reason:</strong> {log.errorMessage}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+
+                        {logs.length > 0 && (
+                            <div ref={loadMoreLogsRef} className="pt-2 flex justify-center">
+                                {logsFetchingNext ? (
+                                    <div className="w-full border border-slate-200 rounded-xl p-4 space-y-2.5 bg-white">
+                                        <div className="flex justify-between">
+                                            <SkeletonBlock className="h-4 w-56 rounded" />
+                                            <SkeletonBlock className="h-5 w-16 rounded-full" />
+                                        </div>
+                                        <SkeletonBlock className="h-3 w-40 rounded" />
+                                    </div>
+                                ) : !logsHasMore ? (
+                                    <p className="text-xs text-slate-400">
+                                        Showing all {logs.length} activity log(s)
+                                    </p>
+                                ) : null}
+                            </div>
+                        )}
                     </div>
                 )}
             </Modal>

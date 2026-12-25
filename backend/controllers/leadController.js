@@ -2,6 +2,7 @@ import Lead from "../models/mongodb/Lead.js";
 import { escapeRegex } from "../utils/accountUniqueness.js";
 import { ApiError, sendSuccess } from "../utils/apiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
+import { getCachedJson, invalidateCacheKeys, setCachedJson } from "../utils/redisCache.js";
 
 const buildDateFilter = (dateRange) => {
     if (!dateRange || dateRange === "all") return null;
@@ -34,8 +35,52 @@ const buildDateFilter = (dateRange) => {
     return null;
 };
 
+const invalidateLeadAndDashboardCache = (userId) =>
+    invalidateCacheKeys([
+        `leads:stats:${userId}`,
+        `dashboard:stats:${userId}:monthly`,
+        `dashboard:stats:${userId}:daily`
+    ]);
+
+const getLeadStatsCached = async (userId) => {
+    const cacheKey = `leads:stats:${userId}`;
+    const cached = await getCachedJson(cacheKey);
+    if (cached) return cached;
+
+    const statsAgg = await Lead.aggregate([
+        { $match: { userId, isTrashed: false } },
+        {
+            $facet: {
+                byStatus: [{ $group: { _id: "$status", count: { $sum: 1 } } }],
+                bySource: [{ $group: { _id: "$source", count: { $sum: 1 } } }],
+                total: [{ $count: "count" }]
+            }
+        }
+    ]);
+
+    const aggResult = statsAgg[0] || {};
+    const byStatus = {};
+    for (const row of aggResult.byStatus || []) {
+        byStatus[row._id] = row.count;
+    }
+    const bySource = {};
+    for (const row of aggResult.bySource || []) {
+        bySource[row._id] = row.count;
+    }
+
+    const stats = {
+        totalLeads: aggResult.total?.[0]?.count || 0,
+        byStatus,
+        bySource
+    };
+
+    await setCachedJson(cacheKey, stats, 30);
+    return stats;
+};
+
 /**
  * GET /api/leads
+ * Supports both traditional page-based pagination and cursor-based infinite scroll (?mode=cursor&cursor=<id>&limit=10).
  */
 export const listLeads = asyncHandler(async (req, res) => {
     const {
@@ -45,6 +90,8 @@ export const listLeads = asyncHandler(async (req, res) => {
         status = "all",
         dateRange = "all",
         page = 1,
+        cursor,
+        mode = "page",
         limit = 10
     } = req.validatedQuery || {};
 
@@ -63,38 +110,48 @@ export const listLeads = asyncHandler(async (req, res) => {
         filter.$or = [{ name: regex }, { email: regex }, { company: regex }];
     }
 
-    const safePage = Math.max(1, Number(page) || 1);
     const safeLimit = [5, 10, 20, 50, 100].includes(Number(limit)) ? Number(limit) : 10;
+    const isCursorMode = mode === "cursor" || Boolean(cursor);
+
+    if (isCursorMode) {
+        const cursorFilter = cursor ? { ...filter, _id: { $lt: cursor } } : filter;
+        const [rows, total, stats] = await Promise.all([
+            Lead.find(cursorFilter)
+                .sort({ _id: -1 })
+                .limit(safeLimit + 1)
+                .lean(),
+            cursor ? Promise.resolve(undefined) : Lead.countDocuments(filter),
+            cursor ? Promise.resolve(undefined) : getLeadStatsCached(userId)
+        ]);
+
+        const hasMore = rows.length > safeLimit;
+        const leads = hasMore ? rows.slice(0, safeLimit) : rows;
+        const nextCursor = hasMore && leads.length > 0 ? String(leads[leads.length - 1]._id) : null;
+
+        return sendSuccess(res, 200, "Leads fetched", {
+            leads,
+            pagination: {
+                ...(total !== undefined ? { total } : {}),
+                limit: safeLimit,
+                hasMore,
+                nextCursor
+            },
+            ...(stats !== undefined ? { stats } : {})
+        });
+    }
+
+    const safePage = Math.max(1, Number(page) || 1);
     const skip = (safePage - 1) * safeLimit;
 
-    const [leads, total, statsAgg] = await Promise.all([
+    const [leads, total, stats] = await Promise.all([
         Lead.find(filter)
             .sort({ createdAt: -1 })
             .skip(skip)
             .limit(safeLimit)
             .lean(),
         Lead.countDocuments(filter),
-        Lead.aggregate([
-            { $match: { userId, isTrashed: false } },
-            {
-                $facet: {
-                    byStatus: [{ $group: { _id: "$status", count: { $sum: 1 } } }],
-                    bySource: [{ $group: { _id: "$source", count: { $sum: 1 } } }],
-                    total: [{ $count: "count" }]
-                }
-            }
-        ])
+        getLeadStatsCached(userId)
     ]);
-
-    const aggResult = statsAgg[0] || {};
-    const byStatus = {};
-    for (const row of aggResult.byStatus || []) {
-        byStatus[row._id] = row.count;
-    }
-    const bySource = {};
-    for (const row of aggResult.bySource || []) {
-        bySource[row._id] = row.count;
-    }
 
     return sendSuccess(res, 200, "Leads fetched", {
         leads,
@@ -104,11 +161,7 @@ export const listLeads = asyncHandler(async (req, res) => {
             limit: safeLimit,
             totalPages: Math.max(1, Math.ceil(total / safeLimit))
         },
-        stats: {
-            totalLeads: aggResult.total?.[0]?.count || 0,
-            byStatus,
-            bySource
-        }
+        stats
     });
 });
 
@@ -127,6 +180,7 @@ export const createLead = asyncHandler(async (req, res) => {
                 { ...req.body, email: cleanEmail, isTrashed: false },
                 { new: true }
             );
+            await invalidateLeadAndDashboardCache(userId);
             return sendSuccess(res, 201, "Lead added successfully", { lead: restored });
         }
         throw new ApiError(409, "A lead with this email already exists");
@@ -138,6 +192,7 @@ export const createLead = asyncHandler(async (req, res) => {
         email: cleanEmail
     });
 
+    await invalidateLeadAndDashboardCache(userId);
     return sendSuccess(res, 201, "Lead added successfully", { lead });
 });
 
@@ -178,6 +233,7 @@ export const bulkImportLeads = asyncHandler(async (req, res) => {
 
     if (toInsert.length > 0) {
         await Lead.insertMany(toInsert);
+        await invalidateLeadAndDashboardCache(userId);
     }
 
     return sendSuccess(res, 201, `Imported ${toInsert.length} lead(s)`, {
@@ -201,6 +257,7 @@ export const updateLead = asyncHandler(async (req, res) => {
         throw new ApiError(404, "Lead not found");
     }
 
+    await invalidateLeadAndDashboardCache(req.user._id);
     return sendSuccess(res, 200, "Lead updated", { lead });
 });
 
@@ -218,5 +275,6 @@ export const archiveLead = asyncHandler(async (req, res) => {
         throw new ApiError(404, "Lead not found");
     }
 
+    await invalidateLeadAndDashboardCache(req.user._id);
     return sendSuccess(res, 200, "Lead archived");
 });

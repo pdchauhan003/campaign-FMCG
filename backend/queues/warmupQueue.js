@@ -14,7 +14,7 @@ export const getBullRedisConnection = () => {
 
 let warmupQueue = null;
 let heartbeatTimer = null;
-const FIVE_MINUTES_MS = 5 * 60 * 1000;
+const TWENTY_MINUTES_MS = 20 * 60 * 1000;
 
 export const getWarmupQueue = () => {
     if (!warmupQueue) {
@@ -26,15 +26,15 @@ export const getWarmupQueue = () => {
 };
 
 /**
- * Schedule automatic warm-up emails every 5 minutes using BullMQ Job Scheduler,
- * an immediate startup tick, and a reliable 5-minute heartbeat fallback.
+ * Schedule automatic warm-up emails every 20 minutes using BullMQ Job Scheduler,
+ * an immediate startup tick, and a reliable 20-minute heartbeat fallback.
  */
 export const scheduleWarmupTick = async () => {
     const queue = getWarmupQueue();
 
     await queue.upsertJobScheduler(
         "warmup-tick-scheduler",
-        { every: FIVE_MINUTES_MS },
+        { every: TWENTY_MINUTES_MS },
         {
             name: "warmup-tick",
             data: {},
@@ -54,7 +54,7 @@ export const scheduleWarmupTick = async () => {
         }
     );
 
-    // Reliable in-process 5-minute heartbeat in case BullMQ delayed-job scheduler misses a beat
+    // Reliable in-process 20-minute heartbeat in case BullMQ delayed-job scheduler misses a beat
     if (!heartbeatTimer) {
         heartbeatTimer = setInterval(async () => {
             try {
@@ -69,7 +69,7 @@ export const scheduleWarmupTick = async () => {
             } catch (err) {
                 console.error("Warm-up heartbeat enqueue error:", err.message);
             }
-        }, FIVE_MINUTES_MS);
+        }, TWENTY_MINUTES_MS);
 
         if (typeof heartbeatTimer.unref === "function") {
             heartbeatTimer.unref();

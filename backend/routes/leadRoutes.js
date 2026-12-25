@@ -79,6 +79,11 @@ const listQuerySchema = z.object({
     status: z.enum(["all", ...statusEnum.options]).optional(),
     dateRange: z.enum(["all", "today", "yesterday", "7d", "30d", "month"]).optional(),
     page: z.coerce.number().int().min(1).optional(),
+    cursor: z
+        .string()
+        .regex(/^[0-9a-fA-F]{24}$/, "Invalid cursor")
+        .optional(),
+    mode: z.enum(["page", "cursor"]).optional(),
     limit: z.coerce
         .number()
         .int()

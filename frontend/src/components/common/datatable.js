@@ -17,6 +17,7 @@ export default function DataTable({
     onPageChange,
     onLimitChange,
     onRowClick,
+    onEndReached,
     emptyMessage = "No records found.",
     rowKey = "_id"
 }) {
@@ -102,6 +103,16 @@ export default function DataTable({
 
             <div
                 ref={scrollContainerRef}
+                onScroll={
+                    shouldVirtualize && onEndReached
+                        ? (e) => {
+                              const el = e.currentTarget;
+                              if (el.scrollHeight - el.scrollTop - el.clientHeight < 200) {
+                                  onEndReached();
+                              }
+                          }
+                        : undefined
+                }
                 className={`overflow-x-auto no-scrollbar ${
                     shouldVirtualize ? "max-h-[560px] overflow-y-auto" : ""
                 }`}

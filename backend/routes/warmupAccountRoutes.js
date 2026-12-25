@@ -61,6 +61,15 @@ const idParamSchema = z.object({
     id: z.string().regex(/^[0-9a-fA-F]{24}$/, "Invalid account ID")
 });
 
+const logsQuerySchema = z.object({
+    cursor: z
+        .string()
+        .regex(/^[0-9a-fA-F]{24}$/, "Invalid cursor")
+        .optional(),
+    limit: z.coerce.number().int().min(5).max(50).optional().default(10),
+    filter: z.enum(["all", "sent", "received", "failed"]).optional().default("all")
+});
+
 router.use(authenticate);
 
 router.get("/", validateQuery(listQuerySchema), listWarmupAccounts);
@@ -73,7 +82,12 @@ const activitySchema = z.object({
 
 router.patch("/:id/toggle", validateParams(idParamSchema), toggleWarmupAccount);
 router.patch("/:id/activity", validateParams(idParamSchema), validate(activitySchema), updateWarmupActivity);
-router.get("/:id/logs", validateParams(idParamSchema), getWarmupAccountLogs);
+router.get(
+    "/:id/logs",
+    validateParams(idParamSchema),
+    validateQuery(logsQuerySchema),
+    getWarmupAccountLogs
+);
 router.delete("/:id", validateParams(idParamSchema), deleteWarmupAccount);
 
 export default router;

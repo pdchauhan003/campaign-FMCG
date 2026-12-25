@@ -66,7 +66,7 @@ const warmupPoolSchema = new mongoose.Schema(
         },
         dailyLimit: {
             type: Number,
-            default: 100
+            default: 30
         },
         sentToday: {
             type: Number,
@@ -75,6 +75,14 @@ const warmupPoolSchema = new mongoose.Schema(
         receivedToday: {
             type: Number,
             default: 0
+        },
+        dailyLimits: {
+            sending: { type: Number, default: 20, min: 1 },
+            receiving: { type: Number, default: 30, min: 1 }
+        },
+        usage: {
+            sentToday: { type: Number, default: 0, min: 0 },
+            receivedToday: { type: Number, default: 0, min: 0 }
         }
     },
     {

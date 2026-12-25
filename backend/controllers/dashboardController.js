@@ -3,6 +3,7 @@ import Lead from "../models/mongodb/Lead.js";
 import EmailLog from "../models/mongodb/EmailLog.js";
 import { sendSuccess } from "../utils/apiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
+import { getCachedJson, setCachedJson } from "../utils/redisCache.js";
 
 const buildDateBuckets = (range) => {
     const now = new Date();
@@ -34,6 +35,13 @@ const buildDateBuckets = (range) => {
 export const getDashboardStats = asyncHandler(async (req, res) => {
     const range = req.validatedQuery?.range || "monthly";
     const userId = req.user._id;
+    const cacheKey = `dashboard:stats:${userId}:${range}`;
+
+    const cached = await getCachedJson(cacheKey);
+    if (cached) {
+        return sendSuccess(res, 200, "Dashboard stats fetched", cached);
+    }
+
     const now = new Date();
 
     const startDate =
@@ -177,7 +185,7 @@ export const getDashboardStats = asyncHandler(async (req, res) => {
         if (b) b.campaigns = row.count;
     }
 
-    return sendSuccess(res, 200, "Dashboard stats fetched", {
+    const payload = {
         range,
         campaigns: {
             totalCampaigns,
@@ -191,5 +199,9 @@ export const getDashboardStats = asyncHandler(async (req, res) => {
         },
         activitySeries: buckets,
         recentCampaigns
-    });
+    };
+
+    await setCachedJson(cacheKey, payload, 30);
+
+    return sendSuccess(res, 200, "Dashboard stats fetched", payload);
 });

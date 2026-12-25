@@ -62,6 +62,15 @@ const idParamSchema = z.object({
     id: z.string().regex(/^[0-9a-fA-F]{24}$/, "Invalid account ID")
 });
 
+const logsQuerySchema = z.object({
+    cursor: z
+        .string()
+        .regex(/^[0-9a-fA-F]{24}$/, "Invalid cursor")
+        .optional(),
+    limit: z.coerce.number().int().min(5).max(50).optional().default(10),
+    filter: z.enum(["all", "sent", "received", "failed"]).optional().default("all")
+});
+
 router.use(authenticate, authorizeRoles("admin"));
 
 router.get("/", validateQuery(listQuerySchema), listPoolAccounts);
@@ -74,7 +83,12 @@ const activitySchema = z.object({
 
 router.patch("/:id/toggle", validateParams(idParamSchema), togglePoolAccount);
 router.patch("/:id/activity", validateParams(idParamSchema), validate(activitySchema), updatePoolActivity);
-router.get("/:id/logs", validateParams(idParamSchema), getPoolAccountLogs);
+router.get(
+    "/:id/logs",
+    validateParams(idParamSchema),
+    validateQuery(logsQuerySchema),
+    getPoolAccountLogs
+);
 router.delete("/:id", validateParams(idParamSchema), deletePoolAccount);
 
 export default router;

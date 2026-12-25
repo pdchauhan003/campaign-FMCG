@@ -10,11 +10,12 @@ export const queryKeys = {
         all: ["accounts"],
         base: (apiBase) => ["accounts", apiBase],
         list: (apiBase, params) => ["accounts", apiBase, "list", params],
-        logs: (apiBase, id) => ["accounts", apiBase, "logs", id]
+        logs: (apiBase, id, filter = "all") => ["accounts", apiBase, "logs", id, filter]
     },
     leads: {
         all: ["leads"],
-        list: (params) => ["leads", "list", params]
+        list: (params) => ["leads", "list", params],
+        infinite: (params) => ["leads", "infinite", params]
     },
     campaigns: {
         all: ["campaigns"],

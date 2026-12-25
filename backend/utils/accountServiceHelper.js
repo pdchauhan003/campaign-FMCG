@@ -2,9 +2,11 @@ import WarmupPool from "../models/mongodb/WarmupPool.js";
 import EmailAccount from "../models/mongodb/EmailAccount.js";
 import EmailLog from "../models/mongodb/EmailLog.js";
 import { encryptSecret } from "../assets/security/encryption.js";
+import { getCachedJson, setCachedJson } from "./redisCache.js";
 import { verifySmtpCredentials } from "./smtpHelper.js";
 import { checkDomainDns } from "./dnsHelper.js";
 import { ensureAccountUnique, escapeRegex } from "./accountUniqueness.js";
+import { resolveProviderLimits } from "../config/providerLimits.js";
 import { ApiError } from "./apiResponse.js";
 
 const BULK_VERIFY_CONCURRENCY = 5;
@@ -98,6 +100,8 @@ export const verifyAndCreateAccount = async ({
         ? (dnsHealth.mx ? 5 : 0) + (dnsHealth.spf ? 5 : 0) + (dnsHealth.dmarc ? 5 : 0)
         : 0;
 
+    const providerLimits = resolveProviderLimits(verified.category, email);
+
     return Model.create({
         [ownerField]: ownerId,
         name: name.trim(),
@@ -107,6 +111,9 @@ export const verifyAndCreateAccount = async ({
         smtpConfig: verified.smtpConfig,
         imapConfig: verified.imapConfig,
         isVerified: true,
+        dailyLimit: providerLimits.sending,
+        dailyLimits: providerLimits,
+        usage: { sentToday: 0, receivedToday: 0 },
         ...(dnsHealth ? { dnsHealth, healthScore: initialDnsScore } : {}),
         ...extraFields
     });
@@ -217,6 +224,8 @@ export const verifyAndBulkImport = async ({
                 ? (dnsHealth.mx ? 5 : 0) + (dnsHealth.spf ? 5 : 0) + (dnsHealth.dmarc ? 5 : 0)
                 : 0;
 
+            const providerLimits = resolveProviderLimits(check.verified.category, row.email);
+
             toInsert.push({
                 [ownerField]: ownerId,
                 name: row.name,
@@ -226,6 +235,9 @@ export const verifyAndBulkImport = async ({
                 smtpConfig: check.verified.smtpConfig,
                 imapConfig: check.verified.imapConfig,
                 isVerified: true,
+                dailyLimit: providerLimits.sending,
+                dailyLimits: providerLimits,
+                usage: { sentToday: 0, receivedToday: 0 },
                 ...(dnsHealth ? { dnsHealth, healthScore: initialDnsScore } : {}),
                 ...extraFields
             });
@@ -248,25 +260,89 @@ export const verifyAndBulkImport = async ({
 };
 
 /**
- * Fetch warm-up send & receive logs for a specific account.
+ * Fetch warm-up send & receive logs for a specific account with cursor pagination.
  */
-export const fetchAccountWarmupLogs = async ({ accountId = null, accountEmail }) => {
+export const fetchAccountWarmupLogs = async ({
+    accountId = null,
+    accountEmail,
+    cursor = null,
+    limit = 10,
+    filter = "all"
+}) => {
     const cleanEmail = accountEmail.toLowerCase();
     const orFilters = [{ senderEmail: cleanEmail }, { recipientEmail: cleanEmail }];
     if (accountId) {
         orFilters.push({ accountId });
     }
 
-    const logs = await EmailLog.find({
-        type: "warmup",
-        $or: orFilters
-    })
-        .populate("accountId", "email name")
-        .sort({ createdAt: -1 })
-        .limit(100)
-        .lean();
+    const baseMatch = { type: "warmup", $or: orFilters };
+    const sentMatch = accountId
+        ? { $or: [{ senderEmail: cleanEmail }, { accountId }] }
+        : { senderEmail: cleanEmail };
+    const receivedMatch = {
+        recipientEmail: cleanEmail,
+        senderEmail: { $ne: cleanEmail },
+        ...(accountId ? { accountId: { $ne: accountId } } : {})
+    };
 
-    return logs.map((log) => {
+    let queryMatch = baseMatch;
+    if (filter === "sent") {
+        queryMatch = { type: "warmup", ...sentMatch };
+    } else if (filter === "received") {
+        queryMatch = { type: "warmup", ...receivedMatch };
+    } else if (filter === "failed") {
+        queryMatch = { ...baseMatch, status: { $in: ["failed", "bounced"] } };
+    }
+
+    const safeLimit = Math.min(50, Math.max(5, Number(limit) || 10));
+    const cursorMatch = cursor ? { ...queryMatch, _id: { $lt: cursor } } : queryMatch;
+
+    const getCounts = async () => {
+        if (cursor) return undefined;
+        const cacheKey = `warmup:logs:counts:${cleanEmail}`;
+        const cached = await getCachedJson(cacheKey);
+        if (cached) return cached;
+
+        const agg = await EmailLog.aggregate([
+            { $match: baseMatch },
+            {
+                $facet: {
+                    all: [{ $count: "count" }],
+                    sent: [{ $match: sentMatch }, { $count: "count" }],
+                    received: [{ $match: receivedMatch }, { $count: "count" }],
+                    failed: [
+                        { $match: { status: { $in: ["failed", "bounced"] } } },
+                        { $count: "count" }
+                    ]
+                }
+            }
+        ]);
+
+        const row = agg[0] || {};
+        const counts = {
+            all: row.all?.[0]?.count || 0,
+            sent: row.sent?.[0]?.count || 0,
+            received: row.received?.[0]?.count || 0,
+            failed: row.failed?.[0]?.count || 0
+        };
+        await setCachedJson(cacheKey, counts, 15);
+        return counts;
+    };
+
+    const [rows, counts] = await Promise.all([
+        EmailLog.find(cursorMatch)
+            .populate("accountId", "email name")
+            .sort({ _id: -1 })
+            .limit(safeLimit + 1)
+            .lean(),
+        getCounts()
+    ]);
+
+    const hasMore = rows.length > safeLimit;
+    const sliced = hasMore ? rows.slice(0, safeLimit) : rows;
+    const nextCursor = hasMore && sliced.length > 0 ? String(sliced[sliced.length - 1]._id) : null;
+
+    const logs = sliced.map((log) => {
         const sender = log.senderEmail || log.accountId?.email || "";
         const isSent = sender.toLowerCase() === cleanEmail;
         return {
@@ -282,4 +358,14 @@ export const fetchAccountWarmupLogs = async ({ accountId = null, accountEmail })
             errorMessage: log.errorMessage || null
         };
     });
+
+    return {
+        logs,
+        pagination: {
+            limit: safeLimit,
+            hasMore,
+            nextCursor
+        },
+        ...(counts ? { counts } : {})
+    };
 };

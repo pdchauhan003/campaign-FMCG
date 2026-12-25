@@ -136,6 +136,12 @@ export const getPoolAccountLogs = asyncHandler(async (req, res) => {
         throw new ApiError(404, "Warm-up pool account not found");
     }
 
-    const logs = await fetchAccountWarmupLogs({ accountEmail: account.email });
-    return sendSuccess(res, 200, "Warm-up pool logs fetched", { logs });
+    const { cursor, limit, filter } = req.validatedQuery || {};
+    const result = await fetchAccountWarmupLogs({
+        accountEmail: account.email,
+        cursor,
+        limit,
+        filter
+    });
+    return sendSuccess(res, 200, "Warm-up pool logs fetched", result);
 });

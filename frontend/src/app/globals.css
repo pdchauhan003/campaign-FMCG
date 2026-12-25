@@ -36,20 +36,20 @@ html:not(.dark) .bg-white.rounded-xl .bg-slate-50 {
   background-color: #f9f8fc;
 }
 
-/* Professional SaaS card elevation & hover transitions */
+/* High-FPS GPU-composited card elevation & hover transitions */
 .rounded-xl {
   border-radius: 1rem;
   box-shadow: 0 4px 20px -2px rgba(27, 22, 44, 0.06), 0 1px 3px rgba(27, 22, 44, 0.04);
-  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.25s ease, background-color 0.25s ease;
 }
 
 .pro-card {
-  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.25s ease;
+  will-change: transform;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease;
 }
 
 .pro-card:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 12px 28px -6px rgba(38, 30, 63, 0.16), 0 4px 10px -2px rgba(27, 22, 44, 0.06);
+  transform: translate3d(0, -2px, 0);
+  box-shadow: 0 10px 24px -6px rgba(38, 30, 63, 0.14), 0 4px 10px -2px rgba(27, 22, 44, 0.05);
   border-color: rgba(38, 30, 63, 0.4);
 }
 
@@ -58,7 +58,7 @@ a,
 input,
 select,
 textarea {
-  transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.15s ease, opacity 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 /* Smooth skeleton shimmer for light & dark mode */

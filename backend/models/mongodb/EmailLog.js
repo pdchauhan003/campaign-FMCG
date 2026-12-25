@@ -103,6 +103,8 @@ const emailLogSchema = new mongoose.Schema(
 emailLogSchema.index({ campaignId: 1, status: 1, createdAt: -1 });
 emailLogSchema.index({ accountId: 1, type: 1, createdAt: -1 });
 emailLogSchema.index({ recipientEmail: 1, type: 1, createdAt: -1 });
+emailLogSchema.index({ senderEmail: 1, type: 1, createdAt: -1 });
+emailLogSchema.index({ userId: 1, type: 1, createdAt: -1 });
 
 const EmailLog = mongoose.model("EmailLog", emailLogSchema);
 export default EmailLog;

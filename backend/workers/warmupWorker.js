@@ -16,7 +16,7 @@ export const startWarmupWorker = () => {
             // Prevent duplicate/overlapping runs if scheduler + heartbeat fire close together
             const now = Date.now();
             if (isCycleRunning) return;
-            if (job.name === "warmup-heartbeat" && now - lastRunAt < 4 * 60 * 1000) {
+            if (job.name === "warmup-heartbeat" && now - lastRunAt < 18 * 60 * 1000) {
                 return;
             }
 

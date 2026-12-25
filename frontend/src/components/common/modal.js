@@ -14,6 +14,8 @@ export default function Modal({
     subtitle,
     onClose,
     maxWidthClass = "max-w-3xl",
+    bodyRef,
+    onScrollEnd,
     children
 }) {
     useEffect(() => {
@@ -30,13 +32,13 @@ export default function Modal({
     return createPortal(
         <div
             onClick={onClose}
-            className={`fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[2px] flex items-center justify-center p-4 ${
+            className={`fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4 ${
                 isClosing ? "animate-fade-out" : "animate-fade-in"
             }`}
         >
             <div
                 onClick={(e) => e.stopPropagation()}
-                className={`bg-white border border-slate-200 rounded-xl shadow-lg w-full ${maxWidthClass} max-h-[85vh] flex flex-col ${
+                className={`bg-white border border-slate-200 rounded-xl shadow-lg w-full ${maxWidthClass} max-h-[85vh] flex flex-col transform-gpu ${
                     isClosing ? "animate-modal-out" : "animate-modal-in"
                 }`}
             >
@@ -60,7 +62,20 @@ export default function Modal({
                     </Tooltip>
                 </div>
 
-                <div className="overflow-y-auto overflow-x-hidden no-scrollbar flex-1 min-h-0">
+                <div
+                    ref={bodyRef}
+                    onScroll={
+                        onScrollEnd
+                            ? (e) => {
+                                  const el = e.currentTarget;
+                                  if (el.scrollHeight - el.scrollTop - el.clientHeight < 160) {
+                                      onScrollEnd();
+                                  }
+                              }
+                            : undefined
+                    }
+                    className="overflow-y-auto overflow-x-hidden overscroll-contain no-scrollbar flex-1 min-h-0"
+                >
                     {children}
                 </div>
             </div>

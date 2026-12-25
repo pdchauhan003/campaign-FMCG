@@ -1,4 +1,10 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+    keepPreviousData,
+    useInfiniteQuery,
+    useMutation,
+    useQuery,
+    useQueryClient
+} from "@tanstack/react-query";
 import api from "@/api/api";
 import { queryKeys } from "./queryKeys";
 
@@ -21,13 +27,38 @@ export function useAccounts(apiBase, params) {
     });
 }
 
-export function useAccountLogs(apiBase, accountId, enabled = true) {
-    return useQuery({
-        queryKey: queryKeys.accounts.logs(apiBase, accountId),
-        queryFn: async ({ signal }) => {
-            const res = await api.get(`${apiBase}/${accountId}/logs`, { signal });
-            return res.data?.data?.logs || [];
+export function useAccountLogs(
+    apiBase,
+    accountId,
+    filter = "all",
+    enabled = true,
+    limit = 10
+) {
+    return useInfiniteQuery({
+        queryKey: queryKeys.accounts.logs(apiBase, accountId, filter),
+        initialPageParam: null,
+        queryFn: async ({ pageParam, signal }) => {
+            const res = await api.get(`${apiBase}/${accountId}/logs`, {
+                params: {
+                    filter,
+                    limit,
+                    ...(pageParam ? { cursor: pageParam } : {})
+                },
+                signal
+            });
+            const data = res.data?.data;
+            return {
+                logs: data?.logs || [],
+                pagination: data?.pagination || {
+                    limit,
+                    hasMore: false,
+                    nextCursor: null
+                },
+                counts: data?.counts || null
+            };
         },
+        getNextPageParam: (lastPage) =>
+            lastPage?.pagination?.hasMore ? lastPage.pagination.nextCursor : undefined,
         enabled: Boolean(enabled && accountId),
         staleTime: 10 * 1000
     });

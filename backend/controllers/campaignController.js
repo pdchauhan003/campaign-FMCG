@@ -93,7 +93,7 @@ export const getCampaignById = asyncHandler(async (req, res) => {
         _id: req.params.id,
         userId: req.user._id
     })
-        .populate("accountIds", "name email category healthScore status activity dailyLimit sentToday isVerified isCampaignReady")
+        .populate("accountIds", "name email category healthScore status activity dailyLimit sentToday dailyLimits usage isVerified isCampaignReady")
         .populate("leadIds", "name email company country industry source status tags")
         .lean();
 

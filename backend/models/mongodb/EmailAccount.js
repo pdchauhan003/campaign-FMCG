@@ -72,13 +72,21 @@ const emailAccountSchema = new mongoose.Schema(
         },
         dailyLimit: {
             type: Number,
-            default: 50,
+            default: 20,
             min: 1
         },
         sentToday: {
             type: Number,
             default: 0,
             min: 0
+        },
+        dailyLimits: {
+            sending: { type: Number, default: 20, min: 1 },
+            receiving: { type: Number, default: 30, min: 1 }
+        },
+        usage: {
+            sentToday: { type: Number, default: 0, min: 0 },
+            receivedToday: { type: Number, default: 0, min: 0 }
         },
         warmupStats: {
             sentCount: { type: Number, default: 0 },

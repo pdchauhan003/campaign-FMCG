@@ -1,4 +1,10 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+    keepPreviousData,
+    useInfiniteQuery,
+    useMutation,
+    useQuery,
+    useQueryClient
+} from "@tanstack/react-query";
 import api from "@/api/api";
 import { queryKeys } from "./queryKeys";
 
@@ -20,6 +26,37 @@ export function useLeads(params) {
             };
         },
         placeholderData: keepPreviousData
+    });
+}
+
+export function useInfiniteLeads(params, limit = 10) {
+    return useInfiniteQuery({
+        queryKey: queryKeys.leads.infinite({ ...params, limit }),
+        initialPageParam: null,
+        queryFn: async ({ pageParam, signal }) => {
+            const res = await api.get("/leads", {
+                params: {
+                    ...params,
+                    mode: "cursor",
+                    limit,
+                    ...(pageParam ? { cursor: pageParam } : {})
+                },
+                signal
+            });
+            const data = res.data?.data;
+            return {
+                leads: data?.leads || [],
+                pagination: data?.pagination || {
+                    total: 0,
+                    limit,
+                    hasMore: false,
+                    nextCursor: null
+                },
+                stats: data?.stats || { totalLeads: 0, byStatus: {}, bySource: {} }
+            };
+        },
+        getNextPageParam: (lastPage) =>
+            lastPage?.pagination?.hasMore ? lastPage.pagination.nextCursor : undefined
     });
 }
 

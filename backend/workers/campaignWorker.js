@@ -85,8 +85,16 @@ const dispatchCampaignJob = async (campaignId) => {
         if (!freshCampaign || freshCampaign.status !== "running") break;
 
         const reserved = await EmailAccount.findOneAndUpdate(
-            { _id: account._id, sentToday: { $lt: account.dailyLimit } },
-            { $inc: { sentToday: 1 } },
+            {
+                _id: account._id,
+                $expr: {
+                    $lt: [
+                        { $ifNull: ["$usage.sentToday", { $ifNull: ["$sentToday", 0] }] },
+                        { $ifNull: ["$dailyLimits.sending", { $ifNull: ["$dailyLimit", 20] }] }
+                    ]
+                }
+            },
+            { $inc: { sentToday: 1, "usage.sentToday": 1 } },
             { new: true }
         );
         if (!reserved) continue;

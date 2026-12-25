@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useToast } from "@/context/toastprovider";
-import { useDeleteLead, useLeads, useUpdateLead } from "@/queries/useLeads";
+import { useDeleteLead, useInfiniteLeads, useUpdateLead } from "@/queries/useLeads";
 import { useFiltersStore } from "@/store/useFiltersStore";
 import { exportLeadsToCsv } from "@/handlers/csvHandlers";
 import useDebounce from "@/hooks/useDebounce";
@@ -25,7 +25,7 @@ import {
 function LeadsManager() {
     const { showToast } = useToast();
 
-    const { search, industry, source, status, dateRange, page, limit } = useFiltersStore(
+    const { search, industry, source, status, dateRange } = useFiltersStore(
         (state) => state.leads
     );
     const setLeadsFilter = useFiltersStore((state) => state.setLeadsFilter);
@@ -35,13 +35,13 @@ function LeadsManager() {
     const setStatus = useCallback((val) => setLeadsFilter({ status: val }), [setLeadsFilter]);
     const setDateRange = useCallback((val) => setLeadsFilter({ dateRange: val }), [setLeadsFilter]);
     const setPage = useCallback((val) => setLeadsFilter({ page: val }), [setLeadsFilter]);
-    const setLimit = useCallback((val) => setLeadsFilter({ limit: val }), [setLeadsFilter]);
 
     const debouncedSearch = useDebounce(search.trim(), 450);
 
     const [detailLead, setDetailLead] = useState(null);
     const [isClosingModal, setIsClosingModal] = useState(false);
     const [confirmArchiveLead, setConfirmArchiveLead] = useState(null);
+    const loadMoreRef = useRef(null);
 
     const queryParams = useMemo(
         () => ({
@@ -49,23 +49,50 @@ function LeadsManager() {
             industry,
             source,
             status,
-            dateRange,
-            page,
-            limit
+            dateRange
         }),
-        [debouncedSearch, industry, source, status, dateRange, page, limit]
+        [debouncedSearch, industry, source, status, dateRange]
     );
 
     const {
         data,
         isLoading: loading,
+        isFetchingNextPage,
+        hasNextPage,
+        fetchNextPage,
         isError,
         error
-    } = useLeads(queryParams);
+    } = useInfiniteLeads(queryParams, 10);
 
-    const leads = data?.leads || [];
-    const pagination = data?.pagination || { total: 0, page: 1, limit, totalPages: 1 };
-    const stats = data?.stats || { totalLeads: 0, byStatus: {}, bySource: {} };
+    const leads = useMemo(
+        () => (data?.pages || []).flatMap((p) => p.leads || []),
+        [data?.pages]
+    );
+    const totalMatching = data?.pages?.[0]?.pagination?.total ?? leads.length;
+    const stats = data?.pages?.[0]?.stats || { totalLeads: 0, byStatus: {}, bySource: {} };
+
+    const handleLoadMore = useCallback(() => {
+        if (hasNextPage && !isFetchingNextPage) {
+            fetchNextPage();
+        }
+    }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+
+    useEffect(() => {
+        const el = loadMoreRef.current;
+        if (!el || !hasNextPage || isFetchingNextPage) return;
+
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (entries[0]?.isIntersecting) {
+                    handleLoadMore();
+                }
+            },
+            { rootMargin: "200px" }
+        );
+
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, [hasNextPage, isFetchingNextPage, handleLoadMore]);
 
     useEffect(() => {
         if (isError) {
@@ -117,7 +144,7 @@ function LeadsManager() {
             label: "#",
             headerClassName: "w-12",
             cellClassName: "text-slate-500",
-            render: (_, idx) => (pagination.page - 1) * pagination.limit + idx + 1
+            render: (_, idx) => idx + 1
         },
         {
             key: "name",
@@ -239,7 +266,7 @@ function LeadsManager() {
         }
     ];
 
-    const { byStatus, bySource } = stats;
+    const { byStatus } = stats;
 
     return (
         <div className="space-y-5">
@@ -291,27 +318,6 @@ function LeadsManager() {
                     <p className="text-xs text-slate-400 mt-0.5">Proposals sent</p>
                 </div>
             </section>
-
-            {/* Source Breakdown Pills */}
-            <div className="flex flex-wrap gap-2">
-                {LEAD_SOURCES.map((s) => (
-                    <button
-                        key={s.value}
-                        type="button"
-                        onClick={() => {
-                            setSource(source === s.value ? "all" : s.value);
-                            setPage(1);
-                        }}
-                        className={`px-3 py-1 rounded-full text-xs border transition-all cursor-pointer ${
-                            source === s.value
-                                ? "bg-blue-600 text-white border-blue-600"
-                                : "bg-white text-slate-600 border-slate-200 hover:border-blue-300"
-                        }`}
-                    >
-                        {s.label}: <strong>{bySource?.[s.value] || 0}</strong>
-                    </button>
-                ))}
-            </div>
 
             {/* Header & Filters */}
             <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-3">
@@ -389,23 +395,33 @@ function LeadsManager() {
                 </div>
             </div>
 
-            {/* Zero-Blink DataTable */}
+            {/* Cursor-Paginated Infinite Scroll DataTable */}
             <DataTable
                 columns={columns}
                 data={leads}
                 loading={loading}
-                pagination={pagination}
-                onPageChange={setPage}
-                onLimitChange={(newLimit) => {
-                    setLimit(newLimit);
-                    setPage(1);
-                }}
+                pagination={null}
+                onEndReached={handleLoadMore}
                 onRowClick={(lead) => {
                     setIsClosingModal(false);
                     setDetailLead(lead);
                 }}
                 emptyMessage="No leads found. Click + Add New Lead to create one."
             />
+
+            {/* Infinite Scroll Sentinel (no Load More button) */}
+            <div ref={loadMoreRef} className="py-2 flex flex-col items-center justify-center">
+                {isFetchingNextPage ? (
+                    <div className="w-full bg-white border border-slate-200 rounded-xl p-4 space-y-2.5">
+                        <SkeletonBlock className="h-3.5 w-3/4 rounded" />
+                        <SkeletonBlock className="h-3.5 w-1/2 rounded" />
+                    </div>
+                ) : !hasNextPage && leads.length > 0 ? (
+                    <p className="text-xs text-slate-400">
+                        Showing all {leads.length} of {totalMatching} lead(s)
+                    </p>
+                ) : null}
+            </div>
 
             <Modal
                 open={Boolean(detailLead)}

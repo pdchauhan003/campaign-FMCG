@@ -156,9 +156,13 @@ export const getWarmupAccountLogs = asyncHandler(async (req, res) => {
         throw new ApiError(404, "Warm-up account not found");
     }
 
-    const logs = await fetchAccountWarmupLogs({
+    const { cursor, limit, filter } = req.validatedQuery || {};
+    const result = await fetchAccountWarmupLogs({
         accountId: account._id,
-        accountEmail: account.email
+        accountEmail: account.email,
+        cursor,
+        limit,
+        filter
     });
-    return sendSuccess(res, 200, "Warm-up account logs fetched", { logs });
+    return sendSuccess(res, 200, "Warm-up account logs fetched", result);
 });
